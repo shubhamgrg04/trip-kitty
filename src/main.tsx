@@ -6,6 +6,7 @@ import './styles.css';
 import type { User } from '../shared/types';
 import { api } from './api';
 import { Account } from './pages/Account';
+import { AddEmail } from './pages/AddEmail';
 import { ExpenseForm } from './pages/ExpenseForm';
 import { Join, LinkDevice } from './pages/Join';
 import { Trip } from './pages/Trip';
@@ -18,6 +19,9 @@ import { Button } from './components/ui';
 function Screen({ user }: { user: User | null }) {
   const path = usePath();
   let params: Record<string, string> | null;
+
+  // Accounts made before email was required add one before anything else.
+  if (user && !user.email) return <AddEmail />;
 
   // These two work whether or not you are signed in.
   if ((params = match('/join/:token', path))) return <Join token={params.token} />;

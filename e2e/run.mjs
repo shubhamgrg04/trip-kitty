@@ -49,6 +49,42 @@ async function phone({ dark = false } = {}) {
 const shot = (page, name) => page.screenshot({ path: `${SHOTS}${name}.png`, fullPage: true });
 const text = (page) => page.locator('main').innerText();
 
+// Accounts need an email, and each address can only belong to one, so every run uses fresh ones.
+const RUN = Date.now().toString(36);
+const mail = (who) => `${who}.${RUN}@example.com`;
+
+/** On localhost without email set up, the app shows the code instead of sending it. */
+const devCode = (page) => page.locator('.dev-code strong').innerText();
+
+/**
+ * Tap the button that emails a code. The app sends one code per address every
+ * 30 seconds; when it says to wait, wait and tap again.
+ */
+async function askForCode(page, button = 'Email me a code') {
+  const field = page.getByLabel('Code from the email');
+  const waitNote = page.getByRole('alert').filter({ hasText: /Wait \d+ seconds/ });
+  for (let tries = 0; tries < 3; tries++) {
+    await page.getByRole('button', { name: button }).click();
+    await field.or(waitNote).first().waitFor();
+    if (await field.isVisible()) return;
+    const seconds = Number((await waitNote.innerText()).match(/Wait (\d+) seconds/)[1]);
+    await page.waitForTimeout(seconds * 1000 + 500);
+  }
+  throw new Error('The app kept saying to wait for a new code');
+}
+
+/** From the welcome or invite screen: name, email, the code from the email, then the passkey. */
+async function createAccount(page, name, email, { shots } = {}) {
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByLabel('Your name').fill(name);
+  await page.getByLabel('Your email').fill(email);
+  if (shots) await shot(page, `${shots}-signup`);
+  await askForCode(page);
+  await page.getByLabel('Code from the email').fill(await devCode(page));
+  if (shots) await shot(page, `${shots}-signup-code`);
+  await page.getByRole('button', { name: 'Create passkey' }).click();
+}
+
 async function addExpense(page, { amount, what, category, paidBy, split, rows }) {
   await page.getByRole('button', { name: 'Add expense' }).click();
   await page.getByPlaceholder('0').first().fill(amount);
@@ -71,11 +107,9 @@ try {
   await asha.page.getByRole('heading', { name: /Who paid for what/ }).waitFor();
   await shot(asha.page, '01-welcome');
 
-  await asha.page.getByRole('button', { name: 'Create account' }).click();
-  await asha.page.getByLabel('Your name').fill('Asha');
-  await asha.page.getByRole('button', { name: 'Create passkey' }).click();
+  await createAccount(asha.page, 'Asha', mail('asha'), { shots: '01' });
   await asha.page.getByRole('heading', { name: 'Your trips' }).waitFor();
-  check('create account with a passkey', true);
+  check('create account with a checked email and a passkey', true);
   await shot(asha.page, '02-trips-empty');
 
   await asha.page.getByRole('button', { name: 'Start a trip' }).click();
@@ -186,9 +220,7 @@ try {
   await rohan.page.goto(`${BASE}/join/${inviteToken}`);
   await rohan.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
   await shot(rohan.page, '13-invite-dark');
-  await rohan.page.getByRole('button', { name: 'Create account' }).click();
-  await rohan.page.getByLabel('Your name').fill('Rohan S');
-  await rohan.page.getByRole('button', { name: 'Create passkey' }).click();
+  await createAccount(rohan.page, 'Rohan S', mail('rohan'));
   await rohan.page.getByRole('heading', { name: 'Which one are you?' }).waitFor();
   await rohan.page.getByRole('button', { name: 'I’m Rohan' }).click();
   await rohan.page.getByRole('tab', { name: 'Expenses' }).waitFor();
@@ -205,9 +237,7 @@ try {
   // Someone who is not on a trip cannot read it.
   const stranger = await phone();
   await stranger.page.goto(BASE);
-  await stranger.page.getByRole('button', { name: 'Create account' }).click();
-  await stranger.page.getByLabel('Your name').fill('Stranger');
-  await stranger.page.getByRole('button', { name: 'Create passkey' }).click();
+  await createAccount(stranger.page, 'Stranger', mail('stranger'));
   await stranger.page.getByRole('heading', { name: 'Your trips' }).waitFor();
   const status = await stranger.page.evaluate(async (id) => (await fetch(`/api/trips/${id}`)).status, tripId);
   check('a non-member gets 404 for the trip', status === 404, `status ${status}`);
@@ -248,6 +278,34 @@ try {
   await tablet.page.getByRole('alert').waitFor();
   check('the link cannot be used twice', (await text(tablet.page)).includes('expired or was already used'));
 
+  // --- Backup sign-in: an email code on a device with no passkey ---------------
+  const laptop = await phone();
+  await laptop.page.goto(BASE);
+  await laptop.page.getByRole('button', { name: 'Sign in with an email code' }).click();
+  // Typed in capitals: addresses are matched without regard to case.
+  await laptop.page.getByLabel('Your email').fill(mail('asha').toUpperCase());
+  await askForCode(laptop.page);
+  check('a new code cannot be asked for straight away', await laptop.page.getByRole('button', { name: /Send a new code in/ }).isDisabled());
+  const code = await devCode(laptop.page);
+  await laptop.page.getByLabel('Code from the email').fill(code === '000000' ? '111111' : '000000');
+  await laptop.page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await laptop.page.getByRole('alert').waitFor();
+  check('a wrong code is refused and the tries counted', (await text(laptop.page)).includes('That code is not right. 4 tries left.'));
+  await laptop.page.getByLabel('Code from the email').fill(code);
+  await shot(laptop.page, '20-email-sign-in');
+  await laptop.page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await laptop.page.getByRole('button', { name: 'Save a passkey here' }).waitFor();
+  await shot(laptop.page, '21-save-passkey');
+  await laptop.page.getByRole('button', { name: 'Save a passkey here' }).click();
+  await laptop.page.getByRole('heading', { name: 'Your trips' }).waitFor();
+  check('sign in with an email code, then save a passkey', (await text(laptop.page)).includes('Goa, December'));
+  await laptop.page.goto(`${BASE}/account`);
+  await laptop.page.getByRole('button', { name: 'Sign out' }).click();
+  await laptop.page.getByRole('button', { name: 'Sign in with passkey' }).click();
+  await laptop.page.getByRole('heading', { name: 'Your trips' }).waitFor();
+  check('the passkey saved after an email sign-in works', true);
+  await laptop.context.close();
+
   // --- Finish the trip ----------------------------------------------------------
   await asha.page.getByText('Goa, December').click();
   await asha.page.getByRole('tab', { name: 'People' }).click();
@@ -258,6 +316,37 @@ try {
   await asha.page.getByRole('heading', { name: 'Finished' }).waitFor();
   check('a finished trip moves to the Finished list', true);
   await shot(asha.page, '19-trips-finished');
+
+  // --- Change email -------------------------------------------------------------
+  await asha.page.goto(`${BASE}/account`);
+  await asha.page.getByRole('button', { name: 'Change email' }).click();
+  await asha.page.getByLabel('New email').fill(mail('asha.new'));
+  await askForCode(asha.page);
+  await asha.page.getByLabel('Code from the email').fill(await devCode(asha.page));
+  await asha.page.getByRole('button', { name: 'Save email' }).click();
+  await asha.page.getByRole('button', { name: 'Change email' }).waitFor();
+  check('change email with a code sent to the new address', (await text(asha.page)).includes(mail('asha.new')));
+  await shot(asha.page, '22-account-email');
+
+  // --- Someone else at the front door --------------------------------------------
+  const visitor = await phone();
+  await visitor.page.goto(BASE);
+  await visitor.page.getByRole('button', { name: 'Sign in with an email code' }).click();
+  await visitor.page.getByLabel('Your email').fill(mail('nobody'));
+  await askForCode(visitor.page);
+  check('an email with no account gets the same code screen', (await text(visitor.page)).includes(`If an account uses ${mail('nobody')}`));
+  check('but no code is made for it', (await visitor.page.locator('.dev-code').count()) === 0);
+  await visitor.page.getByLabel('Code from the email').fill('123456');
+  await visitor.page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await visitor.page.getByRole('alert').waitFor();
+  check('and no code signs in with it', (await text(visitor.page)).includes('not right'));
+
+  await visitor.page.getByRole('button', { name: 'Use a different email' }).click();
+  await visitor.page.getByRole('button', { name: 'Back' }).click();
+  await createAccount(visitor.page, 'Copycat', mail('rohan'));
+  await visitor.page.getByRole('alert').filter({ hasText: 'already have an account' }).waitFor();
+  check('an email already on an account cannot sign up again', true);
+  await visitor.context.close();
 } catch (error) {
   check(`ran to the end (${error.message.split('\n')[0]})`, false);
   const pages = browser.contexts().flatMap((c) => c.pages());

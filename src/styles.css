@@ -1106,3 +1106,31 @@ a {
     opacity: 0;
   }
 }
+
+/* Email codes -------------------------------------------------------------- */
+
+.field input.code-input {
+  font-family: var(--display);
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: 0.3em;
+  font-variant-numeric: tabular-nums;
+}
+
+.email-value {
+  font-weight: 650;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* Local development only: email is not set up, so the code is shown here. */
+.dev-code {
+  padding: 12px 14px;
+  border: 1.5px dashed var(--ink-2);
+  border-radius: 12px;
+  font-size: 14.5px;
+}
+.dev-code strong {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
