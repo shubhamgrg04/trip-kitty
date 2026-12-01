@@ -1,0 +1,137 @@
+// Puts Trip Kitty live on your Cloudflare account: npm run deploy
+//
+// 1. Signs you in to Cloudflare in the browser (only the first time).
+// 2. Creates the database, or finds the one made last time.
+// 3. Sets up or updates its tables.
+// 4. Builds the app and deploys it.
+//
+// Safe to run again: that is also how you update the live app.
+import { spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { createInterface } from 'node:readline/promises';
+
+const CONFIG = new URL('../wrangler.jsonc', import.meta.url);
+const DB_NAME = 'trip-kitty-db';
+const onWindows = process.platform === 'win32';
+
+function step(text) {
+  console.log(`\n\x1b[1m${text}\x1b[0m`);
+}
+
+function stop(message) {
+  console.error(`\n\x1b[31m${message}\x1b[0m`);
+  process.exit(1);
+}
+
+/**
+ * Run a command. `capture` collects its output instead of showing it.
+ * `prompts: false` stops it asking questions, so it takes the safe default.
+ */
+function run(command, args, { capture = false, prompts = true } = {}) {
+  const result = spawnSync(command, args, {
+    stdio: [prompts ? 'inherit' : 'ignore', capture ? 'pipe' : 'inherit', capture ? 'pipe' : 'inherit'],
+    encoding: 'utf8',
+    shell: onWindows,
+    env: process.env,
+  });
+  if (result.error) stop(`Could not run ${command}: ${result.error.message}. Run npm install first.`);
+  return { ok: result.status === 0, out: result.stdout ?? '', err: result.stderr ?? '' };
+}
+
+const wrangler = (args, options) => run('wrangler', args, options);
+
+/** Wrangler can print notices around its JSON; take the JSON itself. */
+function parseJson(text, opener) {
+  const start = text.indexOf(opener);
+  if (start === -1) return null;
+  try {
+    return JSON.parse(text.slice(start));
+  } catch {
+    return null;
+  }
+}
+
+// 1. Sign in --------------------------------------------------------------------
+
+step('Signing in to Cloudflare');
+let who = wrangler(['whoami', '--json'], { capture: true });
+if (!who.ok) {
+  console.log('Your browser will open. Log in to Cloudflare (or sign up, it is free) and allow access.');
+  if (!wrangler(['login']).ok) stop('Cloudflare login did not finish. Run npm run deploy again to retry.');
+  who = wrangler(['whoami', '--json'], { capture: true });
+  if (!who.ok) stop('Still not signed in to Cloudflare. Run npm run deploy again to retry.');
+}
+const me = parseJson(who.out, '{') ?? {};
+console.log(`Signed in${me.email ? ` as ${me.email}` : ''}.`);
+
+const accounts = Array.isArray(me.accounts) ? me.accounts : [];
+if (!process.env.CLOUDFLARE_ACCOUNT_ID && accounts.length > 1) {
+  console.log('\nYour login has more than one Cloudflare account. Which one should Trip Kitty go on?');
+  accounts.forEach((account, i) => console.log(`  ${i + 1}. ${account.name}`));
+  const ask = `Type a number from 1 to ${accounts.length}: `;
+  const rl = createInterface({ input: process.stdin });
+  const lines = rl[Symbol.asyncIterator]();
+  let choice;
+  while (!choice) {
+    process.stdout.write(ask);
+    const { value, done } = await lines.next();
+    if (done) {
+      rl.close();
+      stop('No account was picked. Run npm run deploy again, or set CLOUDFLARE_ACCOUNT_ID to the account ID.');
+    }
+    choice = accounts[Number(value.trim()) - 1];
+  }
+  rl.close();
+  // Every wrangler command below reads this, so none of them ask again.
+  process.env.CLOUDFLARE_ACCOUNT_ID = choice.id;
+  console.log(`Using ${choice.name}.`);
+}
+
+// 2. Database -------------------------------------------------------------------
+
+step('Setting up the database');
+
+function findDatabase() {
+  const listed = wrangler(['d1', 'list', '--json'], { capture: true, prompts: false });
+  if (!listed.ok) stop(`Could not list your databases.\n${listed.err || listed.out}`);
+  const databases = parseJson(listed.out, '[');
+  if (!Array.isArray(databases)) stop(`Could not read the list of databases.\n${listed.out}`);
+  return databases.find((db) => db.name === DB_NAME);
+}
+
+let database = findDatabase();
+if (database) {
+  console.log(`Found the database "${DB_NAME}" from last time.`);
+} else {
+  if (!wrangler(['d1', 'create', DB_NAME], { prompts: false }).ok) stop('Could not create the database.');
+  database = findDatabase();
+  if (!database) stop('The database was created but could not be found afterwards. Run npm run deploy again.');
+}
+const databaseId = database.uuid ?? database.id;
+if (!databaseId) stop('Could not read the database ID.');
+
+// Point the app at this database. Database IDs are not secret.
+const config = readFileSync(CONFIG, 'utf8');
+const pointed = config.replace(/("database_id"\s*:\s*)"[^"]*"/, `$1"${databaseId}"`);
+if (pointed === config && !config.includes(databaseId)) stop('Could not find "database_id" in wrangler.jsonc.');
+if (pointed !== config) writeFileSync(CONFIG, pointed);
+
+if (!wrangler(['d1', 'migrations', 'apply', 'DB', '--remote'], { prompts: false }).ok) {
+  stop('Could not set up the database tables. Nothing was deployed; run npm run deploy again.');
+}
+
+// 3. Build ----------------------------------------------------------------------
+
+step('Building the app');
+if (!run('npm', ['run', 'build']).ok) stop('The build failed, so nothing was deployed. The errors are above.');
+
+// 4. Deploy ---------------------------------------------------------------------
+
+step('Deploying');
+// Prompts stay on: a brand-new account is asked to pick its workers.dev address here.
+if (!wrangler(['deploy']).ok) stop('The deploy did not finish. The reason is above; run npm run deploy again once it is fixed.');
+
+console.log(`
+\x1b[1m\x1b[32mTrip Kitty is live.\x1b[0m
+Open the https://….workers.dev address printed above on your phone, then add it to your home screen.
+Run npm run deploy again whenever you want to update it.`);
