@@ -3,11 +3,14 @@
 // 1. Signs you in to Cloudflare in the browser (only the first time).
 // 2. Creates the database, or finds the one made last time.
 // 3. Sets up or updates its tables.
-// 4. Builds the app and deploys it.
+// 4. Asks for the Resend details used to send sign-in codes (only the first time).
+// 5. Builds the app and deploys it.
 //
 // Safe to run again: that is also how you update the live app.
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
 const CONFIG = new URL('../wrangler.jsonc', import.meta.url);
@@ -120,16 +123,127 @@ if (!wrangler(['d1', 'migrations', 'apply', 'DB', '--remote'], { prompts: false 
   stop('Could not set up the database tables. Nothing was deployed; run npm run deploy again.');
 }
 
-// 3. Build ----------------------------------------------------------------------
+// 3. Sign-in emails ---------------------------------------------------------------
+// Every account needs an email address, checked with a code, so the app cannot
+// work without a way to send email. Ask before deploying, so a working app is
+// never replaced by one where nobody can sign up.
+
+step('Checking sign-in emails');
+const EMAIL_SECRETS = ['EMAIL_FROM', 'RESEND_API_KEY'];
+// Fails on the very first deploy, before the Worker exists; then nothing is set yet.
+const secretList = wrangler(['secret', 'list', '--format', 'json'], { capture: true, prompts: false });
+const secretsSet = new Set((secretList.ok ? (parseJson(secretList.out, '[') ?? []) : []).map((secret) => secret.name));
+/** Secrets to send with this deploy. Environment variables of the same name are used when set. */
+const newSecrets = {};
+for (const name of EMAIL_SECRETS) if (!secretsSet.has(name) && process.env[name]) newSecrets[name] = process.env[name];
+const missing = EMAIL_SECRETS.filter((name) => !secretsSet.has(name) && !newSecrets[name]);
+
+if (missing.length === 0) {
+  console.log(Object.keys(newSecrets).length ? 'Using the email settings from the environment.' : 'Already set up.');
+} else {
+  const howTo = `Trip Kitty emails a 6-digit code to check each new account's address, and to sign in when a passkey
+is not to hand. It sends them with Resend (free for 100 emails a day):
+  1. Sign up at https://resend.com
+  2. Under Domains, add a domain you own and add the DNS records it shows. Wait until it says Verified.
+  3. Under API Keys, create a key with sending access.`;
+  if (!process.stdin.isTTY) {
+    stop(`${howTo}
+Then run npm run deploy in a terminal, or set ${missing.join(' and ')} as environment variables. Nothing was deployed.`);
+  }
+  console.log(howTo);
+  if (missing.includes('EMAIL_FROM')) {
+    newSecrets.EMAIL_FROM = await askUntil(
+      '\nSender for the emails, on that domain (for example: Trip Kitty <codes@example.com>): ',
+      // A bare address, or a name followed by an address in <angle brackets>.
+      (value) => /^([^<>@]*<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)$/.test(value),
+      'Type an address like codes@example.com, or a name and address like Trip Kitty <codes@example.com>.',
+    );
+  }
+  if (missing.includes('RESEND_API_KEY')) {
+    newSecrets.RESEND_API_KEY = await askUntil(
+      'Resend API key (starts with re_, hidden as you type): ',
+      (value) => value.startsWith('re_'),
+      'Resend keys start with re_. Try again.',
+      { hidden: true },
+    );
+  }
+}
+
+/** Ask a question until the answer passes `valid`; an empty answer stops the deploy. */
+async function askUntil(question, valid, retry, { hidden = false } = {}) {
+  for (;;) {
+    const answer = hidden ? await askHidden(question) : await ask(question);
+    if (!answer) stop('No answer, so nothing was deployed. Run npm run deploy again when you have it.');
+    if (valid(answer)) return answer;
+    console.log(retry);
+  }
+}
+
+async function ask(question) {
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return (await rl.question(question)).trim();
+  } finally {
+    rl.close();
+  }
+}
+
+/** Like ask, without echoing what is typed or pasted. */
+function askHidden(question) {
+  return new Promise((resolve) => {
+    const input = process.stdin;
+    let value = '';
+    process.stdout.write(question);
+    input.setRawMode(true);
+    input.setEncoding('utf8');
+    input.resume();
+    const done = () => {
+      input.off('data', onData);
+      input.setRawMode(false);
+      input.pause();
+      process.stdout.write('\n');
+    };
+    function onData(chunk) {
+      for (const char of chunk) {
+        if (char === '\r' || char === '\n') {
+          done();
+          resolve(value.trim());
+          return;
+        }
+        if (char === '\u0003') {
+          done();
+          process.exit(130);
+        }
+        if (char === '\u007f' || char === '\b') value = value.slice(0, -1);
+        else value += char;
+      }
+    }
+    input.on('data', onData);
+  });
+}
+
+// 4. Build ----------------------------------------------------------------------
 
 step('Building the app');
 if (!run('npm', ['run', 'build']).ok) stop('The build failed, so nothing was deployed. The errors are above.');
 
-// 4. Deploy ---------------------------------------------------------------------
+// 5. Deploy ---------------------------------------------------------------------
 
 step('Deploying');
+const deployArgs = ['deploy'];
+let secretsDir;
+if (Object.keys(newSecrets).length) {
+  // Sent with the upload itself, which also works the first time, before the Worker exists.
+  // Secrets already on the Worker are kept. The file is private to you and deleted straight after.
+  secretsDir = mkdtempSync(join(tmpdir(), 'trip-kitty-'));
+  const secretsFile = join(secretsDir, 'secrets.json');
+  writeFileSync(secretsFile, JSON.stringify(newSecrets), { mode: 0o600 });
+  deployArgs.push('--secrets-file', secretsFile);
+}
 // Prompts stay on: a brand-new account is asked to pick its workers.dev address here.
-if (!wrangler(['deploy']).ok) stop('The deploy did not finish. The reason is above; run npm run deploy again once it is fixed.');
+const deployed = wrangler(deployArgs);
+if (secretsDir) rmSync(secretsDir, { recursive: true, force: true });
+if (!deployed.ok) stop('The deploy did not finish. The reason is above; run npm run deploy again once it is fixed.');
 
 console.log(`
 \x1b[1m\x1b[32mTrip Kitty is live.\x1b[0m

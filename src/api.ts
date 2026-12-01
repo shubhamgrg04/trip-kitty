@@ -1,5 +1,5 @@
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
-import type { ExpenseInput, InvitePreview, SettlementInput, TripDetail, TripSummary, User } from '../shared/types';
+import type { CodePurpose, ExpenseInput, InvitePreview, SentCode, SettlementInput, TripDetail, TripSummary, User } from '../shared/types';
 
 export class ApiError extends Error {
   constructor(
@@ -29,11 +29,17 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 /** The phone's passkey sheet was dismissed, or no passkey exists here: not worth an error banner. */
 export class PasskeyCancelled extends Error {}
 
-function passkeyError(error: unknown): Error {
+function passkeyError(error: unknown, signedIn = false): Error {
   if (error instanceof ApiError) return error;
   const name = (error as { name?: string })?.name;
   if (name === 'NotAllowedError' || name === 'AbortError') return new PasskeyCancelled();
-  if (name === 'InvalidStateError') return new Error('This device already has a passkey for your account. Sign in with it instead.');
+  if (name === 'InvalidStateError') {
+    return new Error(
+      signedIn
+        ? 'This device already has a passkey for your account, so there is nothing to add.'
+        : 'This device already has a passkey for your account. Sign in with it instead.',
+    );
+  }
   if (name === 'NotSupportedError' || name === 'SecurityError') {
     return new Error('This browser cannot create passkeys here. Try Safari or Chrome, with screen lock turned on.');
   }
@@ -42,8 +48,16 @@ function passkeyError(error: unknown): Error {
 
 type Challenge<T> = { challengeId: string; options: T };
 
-/** Create an account (give a name) or add this device to an existing one (give a link token). */
-async function register(input: { name: string } | { linkToken: string }): Promise<User> {
+type RegisterInput =
+  /** A new account, with the email code that proved the address. */
+  | { name: string; emailCodeId: string; emailCode: string }
+  /** An existing account, through a one-time link made on another device. */
+  | { linkToken: string }
+  /** The signed-in account, on this device. */
+  | { addToAccount: true };
+
+/** Make a passkey: for a new account, or to sign in to an existing one on this device. */
+async function register(input: RegisterInput): Promise<User> {
   try {
     const { challengeId, options } = await request<Challenge<Parameters<typeof startRegistration>[0]['optionsJSON']>>(
       'POST',
@@ -53,7 +67,7 @@ async function register(input: { name: string } | { linkToken: string }): Promis
     const response = await startRegistration({ optionsJSON: options });
     return (await request<{ user: User }>('POST', '/register/verify', { challengeId, response })).user;
   } catch (error) {
-    throw passkeyError(error);
+    throw passkeyError(error, 'addToAccount' in input);
   }
 }
 
@@ -77,6 +91,11 @@ export const api = {
   signIn,
   signOut: () => request('POST', '/logout', {}),
   rename: (name: string) => request<{ user: User }>('PATCH', '/me', { name }).then((r) => r.user),
+
+  sendCode: (email: string, purpose: CodePurpose) => request<SentCode>('POST', '/email-codes', { email, purpose }),
+  signInWithCode: (codeId: string, code: string) => request<{ user: User }>('POST', '/login/email', { codeId, code }).then((r) => r.user),
+  changeEmail: (codeId: string, code: string) => request<{ user: User }>('PUT', '/me/email', { codeId, code }).then((r) => r.user),
+
   createDeviceLink: () => request<{ url: string; minutes: number }>('POST', '/device-links', {}),
   deviceLink: (token: string) => request<{ name: string }>('GET', `/device-links/${token}`),
 

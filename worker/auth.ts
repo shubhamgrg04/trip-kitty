@@ -8,7 +8,9 @@ import {
   verifyRegistrationResponse,
   type AuthenticatorTransport,
 } from '@simplewebauthn/server';
+import { normalizeEmail } from '../shared/email';
 import type { User } from '../shared/types';
+import { CODE_EXPIRED, checkCode, checkSignupCode, claimSignupCode, issueCode, useCode } from './email';
 import { type AppEnv, type Ctx, cleanName, fail, fromBase64Url, randomId, readJson, sha256, toBase64Url } from './util';
 
 const RP_NAME = 'Trip Kitty';
@@ -54,7 +56,7 @@ export async function currentUser(c: Ctx): Promise<User | null> {
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) return null;
   return c.env.DB.prepare(
-    `SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.name, u.email FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`,
   )
     .bind(await sha256(token), Date.now())
@@ -67,6 +69,15 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   c.set('user', user);
   await next();
 });
+
+function cleanEmail(value: unknown): string {
+  const email = normalizeEmail(value);
+  if (!email) fail(400, typeof value === 'string' && value.trim() ? 'That email address does not look right.' : 'Enter your email address.');
+  return email;
+}
+
+const EMAIL_TAKEN = 'You already have an account with this email. Go back and choose “Sign in with an email code”.';
+const isEmailTaken = (error: unknown) => /UNIQUE constraint failed: users\.email/.test(String(error));
 
 async function saveChallenge(c: Ctx, kind: 'register' | 'login', challenge: string, payload: unknown = null) {
   const now = Date.now();
@@ -97,20 +108,37 @@ async function takeChallenge(c: Ctx, id: unknown, kind: 'register' | 'login') {
 async function findDeviceLink(c: Ctx, token: unknown) {
   if (typeof token !== 'string') fail(400, 'The request was not valid.');
   const row = await c.env.DB.prepare(
-    `SELECT l.token_hash, u.id, u.name FROM device_links l JOIN users u ON u.id = l.user_id
+    `SELECT l.token_hash, u.id, u.name, u.email FROM device_links l JOIN users u ON u.id = l.user_id
      WHERE l.token_hash = ? AND l.used_at IS NULL AND l.expires_at > ?`,
   )
     .bind(await sha256(token), Date.now())
-    .first<{ token_hash: string; id: string; name: string }>();
+    .first<{ token_hash: string } & User>();
   if (!row) fail(404, 'This link has expired or was already used. Create a new one from a device where you are signed in.');
   return row;
 }
 
+/** Passkeys the account already has, so the phone does not make a second one on the same device. */
+async function passkeysOf(c: Ctx, userId: string): Promise<{ id: string; transports?: AuthenticatorTransport[] }[]> {
+  const existing = await c.env.DB.prepare('SELECT id, transports FROM credentials WHERE user_id = ?')
+    .bind(userId)
+    .all<{ id: string; transports: string | null }>();
+  return existing.results.map((row) => ({ id: row.id, transports: row.transports ? JSON.parse(row.transports) : undefined }));
+}
+
+/** Why a passkey is being made. */
+type Via =
+  /** A new account. The email was proved with this code. */
+  | { kind: 'signup'; emailCodeId: string }
+  /** An existing account, on another device, through a one-time link. */
+  | { kind: 'link'; linkTokenHash: string }
+  /** The signed-in account, on this device (say, after signing in with an email code). */
+  | { kind: 'signed-in' };
+
 interface PendingRegistration {
   userId: string;
   name: string;
-  /** Set when adding a passkey to an existing account through a device link. */
-  linkTokenHash: string | null;
+  email: string | null;
+  via: Via;
 }
 
 export const auth = new Hono<AppEnv>();
@@ -125,22 +153,27 @@ auth.post('/register/options', async (c) => {
 
   if (body.linkToken !== undefined) {
     const link = await findDeviceLink(c, body.linkToken);
-    pending = { userId: link.id, name: link.name, linkTokenHash: link.token_hash };
-    const existing = await c.env.DB.prepare('SELECT id, transports FROM credentials WHERE user_id = ?')
-      .bind(link.id)
-      .all<{ id: string; transports: string | null }>();
-    excludeCredentials = existing.results.map((row) => ({
-      id: row.id,
-      transports: row.transports ? JSON.parse(row.transports) : undefined,
-    }));
+    pending = { userId: link.id, name: link.name, email: link.email, via: { kind: 'link', linkTokenHash: link.token_hash } };
+    excludeCredentials = await passkeysOf(c, link.id);
+  } else if (body.addToAccount === true) {
+    const user = await currentUser(c);
+    if (!user) fail(401, 'Sign in to continue.');
+    pending = { userId: user.id, name: user.name, email: user.email, via: { kind: 'signed-in' } };
+    excludeCredentials = await passkeysOf(c, user.id);
   } else {
-    pending = { userId: randomId(), name: cleanName(body.name, 'your name'), linkTokenHash: null };
+    // A new account: a name, and an email proved with the code sent to it.
+    const name = cleanName(body.name, 'your name');
+    const email = await checkSignupCode(c, body.emailCodeId, body.emailCode);
+    // Said only after the code was right, so this does not reveal who has an account.
+    if (await c.env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first()) fail(409, EMAIL_TAKEN);
+    pending = { userId: randomId(), name, email, via: { kind: 'signup', emailCodeId: body.emailCodeId as string } };
   }
 
   const options = await generateRegistrationOptions({
     rpName: RP_NAME,
     rpID,
-    userName: pending.name,
+    // Shown in the phone's list of saved passkeys, where an email tells accounts apart better than a first name.
+    userName: pending.email ?? pending.name,
     userDisplayName: pending.name,
     userID: new Uint8Array(new TextEncoder().encode(pending.userId)),
     attestationType: 'none',
@@ -177,15 +210,22 @@ auth.post('/register/verify', async (c) => {
   const db = c.env.DB;
   const statements: D1PreparedStatement[] = [];
 
-  if (pending.linkTokenHash) {
+  const { via } = pending;
+  if (via.kind === 'link') {
     // Claim the link first; if someone else used it in the meantime, stop.
     const claimed = await db
       .prepare('UPDATE device_links SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?')
-      .bind(now, pending.linkTokenHash, now)
+      .bind(now, via.linkTokenHash, now)
       .run();
     if (claimed.meta.changes !== 1) fail(404, 'This link has expired or was already used.');
+  } else if (via.kind === 'signed-in') {
+    // Still the same person: they could have signed out in another tab meanwhile.
+    if ((await currentUser(c))?.id !== pending.userId) fail(401, 'Sign in to continue.');
   } else {
-    statements.push(db.prepare('INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)').bind(pending.userId, pending.name, now));
+    if (!(await claimSignupCode(c, via.emailCodeId))) fail(400, 'That took too long. Go back and start again.');
+    statements.push(
+      db.prepare('INSERT INTO users (id, name, email, created_at) VALUES (?, ?, ?, ?)').bind(pending.userId, pending.name, pending.email, now),
+    );
   }
   statements.push(
     db
@@ -199,9 +239,15 @@ auth.post('/register/verify', async (c) => {
         now,
       ),
   );
-  await db.batch(statements);
-  await startSession(c, pending.userId);
-  return c.json({ user: { id: pending.userId, name: pending.name } satisfies User });
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    // Two sign-ups with the same email racing each other.
+    if (isEmailTaken(error)) fail(409, EMAIL_TAKEN);
+    throw error;
+  }
+  if (via.kind !== 'signed-in') await startSession(c, pending.userId);
+  return c.json({ user: { id: pending.userId, name: pending.name, email: pending.email } satisfies User });
 });
 
 auth.post('/login/options', async (c) => {
@@ -224,13 +270,21 @@ auth.post('/login/verify', async (c) => {
   const row =
     typeof response?.id === 'string'
       ? await c.env.DB.prepare(
-          `SELECT c.id, c.public_key, c.counter, c.transports, u.id AS user_id, u.name
+          `SELECT c.id, c.public_key, c.counter, c.transports, u.id AS user_id, u.name, u.email
            FROM credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?`,
         )
           .bind(response.id)
-          .first<{ id: string; public_key: string; counter: number; transports: string | null; user_id: string; name: string }>()
+          .first<{
+            id: string;
+            public_key: string;
+            counter: number;
+            transports: string | null;
+            user_id: string;
+            name: string;
+            email: string | null;
+          }>()
       : null;
-  if (!row) fail(404, 'No account matches that passkey. Create an account instead.');
+  if (!row) fail(404, 'No account matches that passkey. Sign in with an email code instead, or create an account.');
 
   let verification;
   try {
@@ -256,7 +310,47 @@ auth.post('/login/verify', async (c) => {
     .bind(verification.authenticationInfo.newCounter, Date.now(), row.id)
     .run();
   await startSession(c, row.user_id);
-  return c.json({ user: { id: row.user_id, name: row.name } satisfies User });
+  return c.json({ user: { id: row.user_id, name: row.name, email: row.email } satisfies User });
+});
+
+/**
+ * Email a 6-digit code: to prove an address when signing up or changing it, or to
+ * sign in without a passkey.
+ */
+auth.post('/email-codes', async (c) => {
+  const body = await readJson(c);
+  const email = cleanEmail(body.email);
+
+  if (body.purpose === 'signup') {
+    // Sent even when the address already has an account; that is only said once the code is typed back.
+    return c.json(await issueCode(c, { purpose: 'signup', email, userId: null, send: true }));
+  }
+  if (body.purpose === 'login') {
+    // With no account on the address, reply the same way but send nothing, so this
+    // cannot be used to find out who has an account.
+    const owner = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: string }>();
+    return c.json(await issueCode(c, { purpose: 'login', email, userId: owner?.id ?? null, send: owner !== null }));
+  }
+  if (body.purpose === 'change') {
+    const user = await currentUser(c);
+    if (!user) fail(401, 'Sign in to continue.');
+    if (user.email === email) fail(400, 'That is already your email address.');
+    return c.json(await issueCode(c, { purpose: 'change', email, userId: user.id, send: true }));
+  }
+  fail(400, 'The request was not valid.');
+});
+
+/** Sign in with a code from the email: the backup for when no passkey is to hand. */
+auth.post('/login/email', async (c) => {
+  const body = await readJson(c);
+  const code = await checkCode(c, body.codeId, body.code, 'login');
+  // The account must still use this address: it could have changed since the code was sent.
+  const user = code.user_id
+    ? await c.env.DB.prepare('SELECT id, name, email FROM users WHERE id = ? AND email = ?').bind(code.user_id, code.email).first<User>()
+    : null;
+  if (!user || !(await useCode(c, code.id))) fail(400, CODE_EXPIRED);
+  await startSession(c, user.id);
+  return c.json({ user });
 });
 
 auth.post('/logout', async (c) => {
@@ -270,7 +364,27 @@ auth.patch('/me', requireUser, async (c) => {
   const body = await readJson(c);
   const name = cleanName(body.name, 'your name');
   await c.env.DB.prepare('UPDATE users SET name = ? WHERE id = ?').bind(name, c.var.user.id).run();
-  return c.json({ user: { id: c.var.user.id, name } satisfies User });
+  return c.json({ user: { ...c.var.user, name } satisfies User });
+});
+
+/** Add or change the signed-in account's email, once the code sent to it is typed back. */
+auth.put('/me/email', requireUser, async (c) => {
+  const body = await readJson(c);
+  const me = c.var.user;
+  const code = await checkCode(c, body.codeId, body.code, 'change');
+  if (code.user_id !== me.id) fail(400, CODE_EXPIRED);
+
+  const taken = 'Another account already uses this email. To use that account instead, sign out and sign in with an email code.';
+  const owner = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(code.email).first<{ id: string }>();
+  if (owner && owner.id !== me.id) fail(409, taken);
+  if (!(await useCode(c, code.id))) fail(400, CODE_EXPIRED);
+  try {
+    await c.env.DB.prepare('UPDATE users SET email = ? WHERE id = ?').bind(code.email, me.id).run();
+  } catch (error) {
+    if (isEmailTaken(error)) fail(409, taken);
+    throw error;
+  }
+  return c.json({ user: { ...me, email: code.email } satisfies User });
 });
 
 /** A signed-in person asks for a link to open on their other phone or laptop. */

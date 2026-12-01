@@ -19,6 +19,27 @@ export const TRIP_EMOJI = [
 export interface User {
   id: string;
   name: string;
+  /** Lower-case. Null only for accounts made before email was required; the app asks them for one. */
+  email: string | null;
+}
+
+/** Why a sign-in code is being emailed. */
+export type CodePurpose = 'signup' | 'login' | 'change';
+
+/** What the server says after emailing a code. */
+export interface SentCode {
+  /**
+   * Identifies this code when it is typed back in. Kept only by the browser that asked and
+   * never put in the email: once a sign-up code is right, this id alone finishes the sign-up.
+   */
+  codeId: string;
+  email: string;
+  /** How long the code works. */
+  minutes: number;
+  /** How long before another code can be asked for. */
+  resendAfter: number;
+  /** Only when running on localhost without email set up: the code, since nothing was sent. */
+  devCode?: string;
 }
 
 export interface TripSummary {

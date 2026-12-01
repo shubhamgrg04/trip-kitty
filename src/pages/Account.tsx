@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
+import { EmailChange } from '../components/EmailCode';
 import { Button, ErrorNote, TopBar, shareOrCopy, useAction } from '../components/ui';
 import { navigate } from '../router';
 import { clearTrips, useSession, useToast } from '../store';
@@ -8,8 +9,10 @@ export function Account() {
   const { user, setUser } = useSession();
   const [name, setName] = useState(user!.name);
   const [link, setLink] = useState<{ url: string; minutes: number } | null>(null);
+  const [changingEmail, setChangingEmail] = useState(false);
   const saving = useAction();
   const linking = useAction();
+  const passkey = useAction();
   const toast = useToast();
   const installed = window.matchMedia('(display-mode: standalone)').matches;
 
@@ -19,6 +22,10 @@ export function Account() {
       setUser(updated);
       toast('Name saved');
     }
+  }
+
+  async function savePasskey() {
+    if (await passkey.run(() => api.register({ addToAccount: true }))) toast('Passkey saved on this device');
   }
 
   async function createLink() {
@@ -62,10 +69,42 @@ export function Account() {
       </form>
 
       <section className="block stack">
+        <h2 className="block-title">Email</h2>
+        {changingEmail ? (
+          <EmailChange
+            hasEmail
+            onSaved={(updated) => {
+              setUser(updated);
+              setChangingEmail(false);
+              toast('Email saved');
+            }}
+            onCancel={() => setChangingEmail(false)}
+          />
+        ) : (
+          <>
+            <p className="email-value">{user!.email}</p>
+            <p className="hint">On a device without your passkey, choose “Sign in with an email code” and we’ll send one here.</p>
+            <Button variant="secondary" onClick={() => setChangingEmail(true)}>
+              Change email
+            </Button>
+          </>
+        )}
+      </section>
+
+      <section className="block stack">
+        <h2 className="block-title">Passkey on this device</h2>
+        <p className="hint">Signed in here with an email code? Save a passkey and next time it’s Face ID, fingerprint or your screen lock.</p>
+        <ErrorNote>{passkey.error}</ErrorNote>
+        <Button variant="secondary" busy={passkey.busy} onClick={savePasskey}>
+          Save a passkey on this device
+        </Button>
+      </section>
+
+      <section className="block stack">
         <h2 className="block-title">Sign in on another device</h2>
         <p className="hint">
-          Passkeys sync within Apple or Google devices on their own. To use a different kind of device, such as an Android phone alongside an
-          iPhone, make a one-time link here and open it there.
+          Any device can sign in with an email code. Passkeys also sync within Apple or Google devices on their own. To put your passkey on a
+          different kind of device, such as an Android phone alongside an iPhone, make a one-time link here and open it there.
         </p>
         <ErrorNote>{linking.error}</ErrorNote>
         {link ? (
