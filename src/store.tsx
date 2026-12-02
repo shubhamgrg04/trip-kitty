@@ -1,8 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { TripDetail, User } from '../shared/types';
-import { api } from './api';
+import { getSnapshot, subscribe, type LocalSnapshot } from './data';
 
 // Signed-in user ---------------------------------------------------------------
+// The account is remembered on the device too, so the app opens with your trips
+// when there is no connection.
 
 interface Session {
   user: User | null;
@@ -12,42 +14,38 @@ const SessionContext = createContext<Session>({ user: null, setUser: () => {} })
 export const SessionProvider = SessionContext.Provider;
 export const useSession = () => useContext(SessionContext);
 
-// Trips ------------------------------------------------------------------------
-// Every change to a trip returns the whole fresh trip, which lands here. Keeping
-// the last copy means moving between a trip and its expense form is instant.
+const USER_KEY = 'trip-kitty:user';
 
-const trips = new Map<string, TripDetail>();
-const tripListeners = new Set<() => void>();
-
-export function putTrip(trip: TripDetail) {
-  trips.set(trip.id, trip);
-  tripListeners.forEach((listener) => listener());
+export function readCachedUser(): User | null {
+  try {
+    const raw = localStorage.getItem(USER_KEY);
+    return raw ? (JSON.parse(raw) as User) : null;
+  } catch {
+    return null;
+  }
 }
 
-export function clearTrips() {
-  trips.clear();
+export function cacheUser(user: User | null) {
+  try {
+    if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(USER_KEY);
+  } catch {
+    // Storage blocked: the app asks the server each time instead.
+  }
 }
 
-function subscribeTrips(listener: () => void) {
-  tripListeners.add(listener);
-  return () => tripListeners.delete(listener);
+// Trips on this device ------------------------------------------------------------
+
+export function useLocal(): LocalSnapshot {
+  return useSyncExternalStore(subscribe, getSnapshot);
 }
 
-export function useTrip(id: string): { trip: TripDetail | undefined; error: string | null } {
-  const trip = useSyncExternalStore(subscribeTrips, () => trips.get(id));
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    setError(null);
-    api
-      .trip(id)
-      .then((fresh) => current && putTrip(fresh))
-      .catch((e: Error) => current && setError(e.message));
-    return () => {
-      current = false;
-    };
-  }, [id]);
-  return { trip, error };
+/** One trip from the phone's copy. `missing` once the phone has synced and still has no such trip. */
+export function useTrip(id: string): { trip: TripDetail | undefined; missing: boolean } {
+  const { ready, trips, status } = useLocal();
+  const trip = trips.get(id);
+  const settled = ready && status.lastSyncedAt !== null && status.state !== 'syncing';
+  return { trip, missing: !trip && (settled || (ready && status.state === 'offline')) };
 }
 
 // Toasts -------------------------------------------------------------------------
@@ -61,7 +59,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((text: string) => {
     setMessage(text);
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setMessage(null), 2600);
+    // Longer messages stay up longer.
+    timer.current = window.setTimeout(() => setMessage(null), Math.max(2600, text.length * 55));
   }, []);
   return (
     <ToastContext.Provider value={show}>

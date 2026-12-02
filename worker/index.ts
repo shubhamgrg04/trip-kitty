@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { auth } from './auth';
+import { sync } from './sync';
 import { trips } from './trips';
 import type { AppEnv } from './util';
 
@@ -20,6 +21,7 @@ app.use(async (c, next) => {
 
 app.route('/', auth);
 app.route('/', trips);
+app.route('/', sync);
 
 app.notFound((c) => c.json({ error: 'Not found.' }, 404));
 

@@ -2,8 +2,8 @@ import { useState } from 'react';
 import type { SentCode, User } from '../../shared/types';
 import { api } from '../api';
 import { CodeEntry, EmailField } from '../components/EmailCode';
-import { Ticket } from '../components/Ticket';
-import { Button, ErrorNote, useAction } from '../components/ui';
+import { Kitty } from '../components/Kitty';
+import { Brand, Button, ErrorNote, useAction } from '../components/ui';
 import { useSession } from '../store';
 
 type Step =
@@ -160,49 +160,40 @@ export function AuthPanel() {
 export function Welcome() {
   return (
     <main className="screen welcome">
-      <p className="wordmark">Trip Kitty</p>
-      <h1 className="welcome-title">Who paid for what, sorted before you’re home.</h1>
-      <div className="welcome-ticket">
-        <Ticket
-          label="Example trip"
-          top={
-            <>
-              <div className="ticket-heading">
-                <span className="ticket-emoji">🏖️</span>
-                <div>
-                  <h2 className="ticket-name">Goa with the gang</h2>
-                  <p className="ticket-sub">4 people</p>
-                </div>
-              </div>
-              <ul className="sample-lines">
-                <li>
-                  <span>Dinner at the shack</span>
-                  <span>₹3,200</span>
-                </li>
-                <li>
-                  <span>Scooters, two days</span>
-                  <span>₹1,800</span>
-                </li>
-                <li>
-                  <span>Villa, first night</span>
-                  <span>₹9,600</span>
-                </li>
-              </ul>
-            </>
-          }
-          bottom={
-            <dl className="ticket-figures">
-              <div>
-                <dt>Total spent</dt>
-                <dd>₹14,600</dd>
-              </div>
-              <div>
-                <dt>You get back</dt>
-                <dd>₹1,150</dd>
-              </div>
-            </dl>
-          }
-        />
+      <Brand />
+      <h1 className="display">Who paid for what, sorted before you’re home.</h1>
+      <div className="peek">
+        <Kitty hue="pink" mood="down" />
+        <section className="card sample hue-blue" aria-label="Example trip">
+          <div className="sample-head">
+            <h2 className="card-title">Goa with the gang</h2>
+            <span className="tag">4 people</span>
+          </div>
+          <ul className="sample-lines">
+            <li>
+              <span>Dinner at the shack</span>
+              <span>₹3,200</span>
+            </li>
+            <li>
+              <span>Scooters, two days</span>
+              <span>₹1,800</span>
+            </li>
+            <li>
+              <span>Villa, first night</span>
+              <span>₹9,600</span>
+            </li>
+          </ul>
+          <dl className="figures">
+            <div>
+              <dt>Total spent</dt>
+              <dd>₹14,600</dd>
+            </div>
+            <div>
+              <dt>You get back</dt>
+              <dd>₹1,150</dd>
+            </div>
+          </dl>
+        </section>
       </div>
       <AuthPanel />
     </main>

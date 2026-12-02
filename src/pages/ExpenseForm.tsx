@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import { currencySymbol, formatMoney, minorPerUnit, parseAmount, toInputString } from '../../shared/money';
 import { computeShares, SplitError } from '../../shared/split';
 import { CATEGORIES, type CategoryId, type Expense, type SplitInput, type SplitType, type TripDetail } from '../../shared/types';
-import { api } from '../api';
+import { CategoryIcon } from '../components/Icons';
+import { hueFor } from '../components/Kitty';
 import { Avatar, Button, ErrorNote, Sheet, TopBar, useAction } from '../components/ui';
+import { changes } from '../data';
 import { today } from '../format';
 import { goBack } from '../router';
-import { putTrip, useToast, useTrip } from '../store';
+import { useToast, useTrip } from '../store';
 
 const SPLIT_TYPES: { id: SplitType; label: string }[] = [
   { id: 'equal', label: 'Equally' },
@@ -16,12 +18,12 @@ const SPLIT_TYPES: { id: SplitType; label: string }[] = [
 ];
 
 export function ExpenseForm({ tripId, expenseId }: { tripId: string; expenseId?: string }) {
-  const { trip, error } = useTrip(tripId);
+  const { trip, missing } = useTrip(tripId);
   if (!trip) {
     return (
       <main className="screen">
         <TopBar backTo={`/trips/${tripId}`} />
-        {error ? <ErrorNote>{error}</ErrorNote> : <p className="loading">Loading…</p>}
+        {missing ? <ErrorNote>That trip is not on this phone.</ErrorNote> : <p className="loading">Loading…</p>}
       </main>
     );
   }
@@ -54,6 +56,8 @@ function initialTyped(trip: TripDetail, existing: Expense | undefined, type: Exc
 
 function Form({ trip, existing }: { trip: TripDetail; existing?: Expense }) {
   const currency = trip.currency;
+  // Only people still on the trip can pay or share; the whole list keeps everyone's colour.
+  const people = useMemo(() => trip.members.filter((m) => !m.removed), [trip.members]);
   const [amountText, setAmountText] = useState(existing ? toInputString(existing.amountMinor, currency) : '');
   const [description, setDescription] = useState(existing?.description ?? '');
   const [category, setCategory] = useState<CategoryId>(existing?.category ?? 'food');
@@ -61,7 +65,7 @@ function Form({ trip, existing }: { trip: TripDetail; existing?: Expense }) {
   const [splitType, setSplitType] = useState<SplitType>(existing?.splitType ?? 'equal');
   const [spentOn, setSpentOn] = useState(existing?.spentOn ?? today());
   const [included, setIncluded] = useState<Set<string>>(
-    () => new Set(existing?.splitType === 'equal' ? existing.shares.map((s) => s.memberId) : trip.members.map((m) => m.id)),
+    () => new Set(existing?.splitType === 'equal' ? existing.shares.map((s) => s.memberId) : people.map((m) => m.id)),
   );
   const [exact, setExact] = useState<Typed>(() => initialTyped(trip, existing, 'exact'));
   const [shares, setShares] = useState<Typed>(() => initialTyped(trip, existing, 'shares'));
@@ -75,13 +79,13 @@ function Form({ trip, existing }: { trip: TripDetail; existing?: Expense }) {
   const setTyped = splitType === 'exact' ? setExact : splitType === 'shares' ? setShares : setPercent;
 
   const split: SplitInput[] = useMemo(() => {
-    if (splitType === 'equal') return trip.members.filter((m) => included.has(m.id)).map((m) => ({ memberId: m.id }));
-    return trip.members.map((m) => {
+    if (splitType === 'equal') return people.filter((m) => included.has(m.id)).map((m) => ({ memberId: m.id }));
+    return people.map((m) => {
       const text = typed[m.id] ?? '';
       const value = splitType === 'exact' ? (parseAmount(text, currency) ?? 0) : Number(text) || 0;
       return { memberId: m.id, value };
     });
-  }, [splitType, trip.members, included, typed, currency]);
+  }, [splitType, people, included, typed, currency]);
 
   // Live preview of each person's share, plus a plain-language note on what is still off.
   const preview = useMemo(() => {
@@ -128,21 +132,18 @@ function Form({ trip, existing }: { trip: TripDetail; existing?: Expense }) {
       return;
     }
     const input = { description, amountMinor, paidBy, splitType, category, spentOn, split };
-    const fresh = await run(() => (existing ? api.updateExpense(trip.id, existing.id, input) : api.addExpense(trip.id, input)));
-    if (fresh) {
-      putTrip(fresh);
-      toast(existing ? 'Changes saved' : 'Expense added');
-      goBack(`/trips/${trip.id}`);
-    }
+    const saved = await run(() =>
+      (existing ? changes.updateExpense(trip.id, existing.id, input) : changes.addExpense(trip.id, input)).then(() => true),
+    );
+    if (!saved) return;
+    toast(existing ? 'Changes saved' : 'Expense added');
+    goBack(`/trips/${trip.id}`);
   }
 
   async function remove() {
-    const fresh = await run(() => api.deleteExpense(trip.id, existing!.id));
-    if (fresh) {
-      putTrip(fresh);
-      toast('Expense deleted');
-      goBack(`/trips/${trip.id}`);
-    }
+    if (!(await run(() => changes.deleteExpense(trip.id, existing!.id).then(() => true)))) return;
+    toast('Expense deleted');
+    goBack(`/trips/${trip.id}`);
   }
 
   const unitHint = splitType === 'exact' ? currencySymbol(currency) : splitType === 'percent' ? '%' : '×';
@@ -157,19 +158,21 @@ function Form({ trip, existing }: { trip: TripDetail; existing?: Expense }) {
           void save();
         }}
       >
-        <label className="amount-field">
-          <span className="visually-hidden">Amount</span>
-          <span className="amount-symbol" aria-hidden="true">
-            {currencySymbol(currency)}
+        <label className={`amount-card hue-${hueFor(trip.id)} ${amountText.length > 7 ? 'is-long' : ''}`}>
+          <span className="amount-label">Amount</span>
+          <span className="amount-row">
+            <span className="amount-symbol" aria-hidden="true">
+              {currencySymbol(currency)}
+            </span>
+            <input
+              value={amountText}
+              onChange={(e) => setAmountText(e.target.value)}
+              inputMode={minorPerUnit(currency) === 1 ? 'numeric' : 'decimal'}
+              placeholder="0"
+              autoFocus={!existing}
+              autoComplete="off"
+            />
           </span>
-          <input
-            value={amountText}
-            onChange={(e) => setAmountText(e.target.value)}
-            inputMode={minorPerUnit(currency) === 1 ? 'numeric' : 'decimal'}
-            placeholder="0"
-            autoFocus={!existing}
-            autoComplete="off"
-          />
         </label>
 
         <label className="field">
@@ -179,10 +182,17 @@ function Form({ trip, existing }: { trip: TripDetail; existing?: Expense }) {
 
         <fieldset className="field">
           <legend>Category</legend>
-          <div className="choice-row">
+          <div className="category-grid">
             {CATEGORIES.map((c) => (
-              <button key={c.id} type="button" className={`choice ${category === c.id ? 'is-on' : ''}`} aria-pressed={category === c.id} onClick={() => setCategory(c.id)}>
-                <span aria-hidden="true">{c.emoji}</span> {c.label}
+              <button
+                key={c.id}
+                type="button"
+                className={`category-option ${category === c.id ? 'is-on' : ''}`}
+                aria-pressed={category === c.id}
+                onClick={() => setCategory(c.id)}
+              >
+                <CategoryIcon category={c.id} size={22} />
+                {c.label}
               </button>
             ))}
           </div>
@@ -191,8 +201,15 @@ function Form({ trip, existing }: { trip: TripDetail; existing?: Expense }) {
         <fieldset className="field">
           <legend>Who paid</legend>
           <div className="choice-row">
-            {trip.members.map((m) => (
-              <button key={m.id} type="button" className={`choice ${paidBy === m.id ? 'is-on' : ''}`} aria-pressed={paidBy === m.id} onClick={() => setPaidBy(m.id)}>
+            {people.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`choice has-avatar ${paidBy === m.id ? 'is-on' : ''}`}
+                aria-pressed={paidBy === m.id}
+                onClick={() => setPaidBy(m.id)}
+              >
+                <Avatar member={m} members={trip.members} size="sm" />
                 {m.id === trip.myMemberId ? 'You' : m.name}
               </button>
             ))}
@@ -209,8 +226,8 @@ function Form({ trip, existing }: { trip: TripDetail; existing?: Expense }) {
             ))}
           </div>
 
-          <ul className="split-rows">
-            {trip.members.map((m) => {
+          <ul className="split-rows group">
+            {people.map((m) => {
               const share = preview.byMember.get(m.id);
               const label = m.id === trip.myMemberId ? `${m.name} (you)` : m.name;
               if (splitType === 'equal') {
@@ -244,6 +261,7 @@ function Form({ trip, existing }: { trip: TripDetail; existing?: Expense }) {
                       {splitType !== 'exact' && share !== undefined && <span className="split-sub">{formatMoney(share, currency)}</span>}
                     </span>
                     <span className="split-input">
+                      {splitType === 'exact' && <span aria-hidden="true">{unitHint}</span>}
                       <input
                         value={typed[m.id] ?? ''}
                         onChange={(e) => setTyped({ ...typed, [m.id]: e.target.value })}
@@ -251,7 +269,7 @@ function Form({ trip, existing }: { trip: TripDetail; existing?: Expense }) {
                         placeholder="0"
                         aria-label={`${m.name}: ${splitType === 'exact' ? 'amount' : splitType}`}
                       />
-                      <span aria-hidden="true">{unitHint}</span>
+                      {splitType !== 'exact' && <span aria-hidden="true">{unitHint}</span>}
                     </span>
                   </label>
                 </li>

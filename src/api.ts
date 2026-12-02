@@ -1,5 +1,6 @@
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
-import type { CodePurpose, ExpenseInput, InvitePreview, SentCode, SettlementInput, TripDetail, TripSummary, User } from '../shared/types';
+import type { SyncRequest, SyncResponse } from '../shared/sync';
+import type { CodePurpose, InvitePreview, SentCode, User } from '../shared/types';
 
 export class ApiError extends Error {
   constructor(
@@ -10,16 +11,21 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Status 0 means the server could not be reached: offline, or the connection gave up. */
+export const OFFLINE = 0;
+
+async function request<T>(method: string, path: string, body?: unknown, timeoutMs = 30_000): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method,
       headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
+      // A request stuck on a bad connection would hold up everything queued behind it.
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
-    throw new ApiError('You seem to be offline. Check your connection and try again.', 0);
+    throw new ApiError('You’re offline. This needs a connection, so try again when you’re back online.', OFFLINE);
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(data?.error ?? 'Something went wrong. Try again.', response.status);
@@ -99,22 +105,8 @@ export const api = {
   createDeviceLink: () => request<{ url: string; minutes: number }>('POST', '/device-links', {}),
   deviceLink: (token: string) => request<{ name: string }>('GET', `/device-links/${token}`),
 
-  trips: () => request<{ trips: TripSummary[] }>('GET', '/trips').then((r) => r.trips),
-  trip: (id: string) => request<TripDetail>('GET', `/trips/${id}`),
-  createTrip: (input: { name: string; emoji: string; currency: string; people: string[] }) => request<TripDetail>('POST', '/trips', input),
-  updateTrip: (id: string, input: { name?: string; emoji?: string; archived?: boolean }) => request<TripDetail>('PATCH', `/trips/${id}`, input),
-
-  addMember: (tripId: string, name: string) => request<TripDetail>('POST', `/trips/${tripId}/members`, { name }),
-  renameMember: (tripId: string, memberId: string, name: string) =>
-    request<TripDetail>('PATCH', `/trips/${tripId}/members/${memberId}`, { name }),
-  removeMember: (tripId: string, memberId: string) => request<TripDetail>('DELETE', `/trips/${tripId}/members/${memberId}`),
-  unlinkMember: (tripId: string, memberId: string) => request<TripDetail>('POST', `/trips/${tripId}/members/${memberId}/unlink`, {}),
-
-  addExpense: (tripId: string, input: ExpenseInput) => request<TripDetail>('POST', `/trips/${tripId}/expenses`, input),
-  updateExpense: (tripId: string, expenseId: string, input: ExpenseInput) =>
-    request<TripDetail>('PUT', `/trips/${tripId}/expenses/${expenseId}`, input),
-  deleteExpense: (tripId: string, expenseId: string) => request<TripDetail>('DELETE', `/trips/${tripId}/expenses/${expenseId}`),
-  settle: (tripId: string, input: SettlementInput) => request<TripDetail>('POST', `/trips/${tripId}/settlements`, input),
+  /** Send queued changes and get back the trips that changed. See shared/sync.ts. */
+  sync: (input: SyncRequest) => request<SyncResponse>('POST', '/sync', input),
 
   invite: (token: string) => request<InvitePreview>('GET', `/invites/${token}`),
   join: (token: string, memberId?: string) => request<{ tripId: string }>('POST', `/invites/${token}/join`, memberId ? { memberId } : {}),

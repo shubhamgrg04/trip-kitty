@@ -1,19 +1,20 @@
-import { StrictMode, useEffect, useMemo, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource-variable/bricolage-grotesque/wdth.css';
 import '@fontsource-variable/figtree';
 import './styles.css';
 import type { User } from '../shared/types';
 import { api } from './api';
+import { onRejectedChanges, setSessionHandlers, startLocal, stopLocal } from './data';
 import { Account } from './pages/Account';
 import { AddEmail } from './pages/AddEmail';
 import { ExpenseForm } from './pages/ExpenseForm';
 import { Join, LinkDevice } from './pages/Join';
 import { Trip } from './pages/Trip';
-import { NewTrip, Trips } from './pages/Trips';
+import { Home, NewTrip } from './pages/Trips';
 import { Welcome } from './pages/Welcome';
 import { match, navigate, usePath } from './router';
-import { SessionProvider, ToastProvider } from './store';
+import { SessionProvider, ToastProvider, cacheUser, readCachedUser, useToast } from './store';
+import { Kitty } from './components/Kitty';
 import { Button } from './components/ui';
 
 function Screen({ user }: { user: User | null }) {
@@ -29,7 +30,7 @@ function Screen({ user }: { user: User | null }) {
 
   if (!user) return <Welcome />;
 
-  if (path === '/' || path === '') return <Trips />;
+  if (path === '/' || path === '') return <Home />;
   if (path === '/account') return <Account />;
   if (path === '/trips/new') return <NewTrip />;
   if ((params = match('/trips/:id', path))) return <Trip id={params.id} />;
@@ -39,9 +40,7 @@ function Screen({ user }: { user: User | null }) {
   return (
     <main className="screen">
       <div className="empty">
-        <p className="empty-art" aria-hidden="true">
-          🗺️
-        </p>
+        <Kitty hue="orange" mood="look" shape={2} className="empty-kitty" />
         <h2>Nothing at this address</h2>
         <p>The link may be mistyped or out of date.</p>
         <Button variant="secondary" onClick={() => navigate('/', { replace: true })}>
@@ -52,21 +51,59 @@ function Screen({ user }: { user: User | null }) {
   );
 }
 
+/** Tells you when the server turned down a change made on this phone, and why. */
+function RejectedChanges() {
+  const toast = useToast();
+  useEffect(
+    () =>
+      onRejectedChanges((messages) =>
+        toast(messages.length === 1 ? messages[0] : `${messages.length} changes could not be saved. ${messages[0]}`),
+      ),
+    [toast],
+  );
+  return null;
+}
+
 function App() {
-  // undefined while we ask the server who is signed in.
-  const [user, setUser] = useState<User | null | undefined>(undefined);
+  // With an account remembered on this device, open at once, online or not.
+  // undefined: nothing remembered, so wait for the server.
+  const [user, setUserState] = useState<User | null | undefined>(() => readCachedUser() ?? undefined);
+
+  const setUser = useCallback((next: User | null) => {
+    cacheUser(next);
+    if (next) void startLocal(next);
+    // Trips stay saved on the device. Signing out from Account is what erases them.
+    else stopLocal();
+    setUserState(next);
+  }, []);
+
   useEffect(() => {
+    setSessionHandlers({
+      // The server no longer knows this session. Ask to sign in again; what was saved here waits.
+      signedOut: () => setUser(null),
+      userChanged: (next) => {
+        cacheUser(next);
+        setUserState(next);
+      },
+    });
+    const cached = readCachedUser();
+    if (cached) void startLocal(cached);
     api
       .me()
       .then(setUser)
-      .catch(() => setUser(null));
-  }, []);
-  const session = useMemo(() => ({ user: user ?? null, setUser }), [user]);
+      .catch(() => {
+        // Offline: carry on with the account remembered here, if there is one.
+        if (!cached) setUserState(null);
+      });
+  }, [setUser]);
+
+  const session = useMemo(() => ({ user: user ?? null, setUser }), [user, setUser]);
 
   if (user === undefined) return <div className="splash" aria-label="Loading" />;
   return (
     <SessionProvider value={session}>
       <ToastProvider>
+        <RejectedChanges />
         <Screen user={user} />
       </ToastProvider>
     </SessionProvider>
