@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode 
 import type { Member } from '../../shared/types';
 import { PasskeyCancelled } from '../api';
 import { goBack } from '../router';
+import { BackIcon, CloseIcon } from './Icons';
+import { HUES, Kitty, type Mood } from './Kitty';
 
 export function Button({
   variant = 'primary',
@@ -17,16 +19,23 @@ export function Button({
   );
 }
 
+/** A round button that holds only an icon, so it must be given a label. */
+export function IconButton({ label, children, className = '', ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  return (
+    <button type="button" className={`icon-btn ${className}`} aria-label={label} {...rest}>
+      {children}
+    </button>
+  );
+}
+
 /** Top bar with a back arrow and an optional action on the right. */
 export function TopBar({ backTo, title, action }: { backTo?: string; title?: string; action?: ReactNode }) {
   return (
     <header className="topbar">
       {backTo !== undefined ? (
-        <button type="button" className="icon-btn" aria-label="Back" onClick={() => goBack(backTo)}>
-          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-            <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
+        <IconButton label="Back" onClick={() => goBack(backTo)}>
+          <BackIcon />
+        </IconButton>
       ) : (
         <span />
       )}
@@ -36,15 +45,35 @@ export function TopBar({ backTo, title, action }: { backTo?: string; title?: str
   );
 }
 
-const AVATAR_HUES = ['marigold', 'lagoon', 'rose', 'sky', 'leaf', 'grape', 'coral', 'slate'];
+/** You, as you appear first on the trips you start. */
+export const meAsFirst = (id: string) => [{ id }];
 
-/** A person's initial on a colour that stays the same for them across the trip. */
-export function Avatar({ member, members, size = 'md' }: { member: Pick<Member, 'id' | 'name'>; members?: Pick<Member, 'id'>[]; size?: 'sm' | 'md' }) {
-  const index = members ? Math.max(0, members.findIndex((m) => m.id === member.id)) : member.name.charCodeAt(0);
+/**
+ * A person as a kitty, in a colour and shape that stay the same for them across the trip.
+ * The name always sits next to it, so it is hidden from screen readers.
+ */
+export function Avatar({
+  member,
+  members,
+  size = 'md',
+  mood = 'look',
+}: {
+  member: Pick<Member, 'id' | 'name'>;
+  members?: Pick<Member, 'id'>[];
+  size?: 'sm' | 'md' | 'lg';
+  mood?: Mood;
+}) {
+  const index = members ? Math.max(0, members.findIndex((m) => m.id === member.id)) : [...member.name].reduce((sum, c) => sum + c.charCodeAt(0), 0);
+  return <Kitty hue={HUES[index % HUES.length]} shape={index % 3} mood={mood} className={`avatar avatar-${size}`} />;
+}
+
+/** The app's name with its kitty, for screens without a back button. */
+export function Brand() {
   return (
-    <span className={`avatar avatar-${size} hue-${AVATAR_HUES[index % AVATAR_HUES.length]}`} aria-hidden="true">
-      {[...member.name][0]?.toUpperCase()}
-    </span>
+    <p className="brand">
+      <Kitty hue="pink" mood="look" />
+      Trip Kitty
+    </p>
   );
 }
 
@@ -70,11 +99,9 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       <div className="sheet-body">
         <div className="sheet-head">
           <h2>{title}</h2>
-          <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" />
-            </svg>
-          </button>
+          <IconButton label="Close" className="is-ink" onClick={onClose}>
+            <CloseIcon />
+          </IconButton>
         </div>
         {children}
       </div>

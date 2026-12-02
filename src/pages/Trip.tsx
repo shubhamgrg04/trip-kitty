@@ -1,13 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { computeBalances, simplifyDebts, spendByCategory, totalSpent, type Transfer } from '../../shared/balance';
 import { currencySymbol, formatMoney, parseAmount, toInputString } from '../../shared/money';
 import { CATEGORIES, TRIP_EMOJI, type Expense, type Member, type TripDetail } from '../../shared/types';
-import { api } from '../api';
-import { Ticket } from '../components/Ticket';
-import { Avatar, Button, ErrorNote, Sheet, TopBar, shareOrCopy, useAction } from '../components/ui';
+import { AppBar, TripDrawer } from '../components/Drawer';
+import { CategoryBadge, LinkIcon, PaymentIcon, SettingsIcon } from '../components/Icons';
+import { Kitty, type Mood } from '../components/Kitty';
+import { Avatar, Button, ErrorNote, Sheet, shareOrCopy, useAction } from '../components/ui';
+import { changes, rememberTrip } from '../data';
 import { dateLabel, today } from '../format';
 import { Link, navigate, useSearch } from '../router';
-import { putTrip, useToast, useTrip } from '../store';
+import { useLocal, useToast, useTrip } from '../store';
+import { useSwipe } from '../swipe';
 
 const TABS = [
   { id: 'expenses', label: 'Expenses' },
@@ -16,80 +19,122 @@ const TABS = [
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
-const categoryEmoji = (id: string) => CATEGORIES.find((c) => c.id === id)?.emoji ?? '🧾';
+/** How the kitty on a card looks at a balance: pleased to be paid back, sideways at a debt, eyes closed when it's square. */
+const moodFor = (balance: number): Mood => (balance > 0 ? 'happy' : balance < 0 ? 'look' : 'sleepy');
+
+/** People still on the trip. Those taken off stay in trip.members so old payments keep a name. */
+const onTrip = (trip: TripDetail) => trip.members.filter((m) => !m.removed);
 
 export function Trip({ id }: { id: string }) {
-  const { trip, error } = useTrip(id);
+  const { trip, missing } = useTrip(id);
   const search = useSearch();
+  const [drawer, setDrawer] = useState(false);
   const tab = (TABS.find((t) => t.id === search.get('tab'))?.id ?? 'expenses') as TabId;
+  const index = TABS.findIndex((t) => t.id === tab);
+  /** Which side the new tab's content slides in from. */
+  const [enter, setEnter] = useState<'next' | 'previous' | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
+
+  function go(to: number) {
+    const next = TABS[to];
+    if (!next || to === index) return;
+    setEnter(to > index ? 'next' : 'previous');
+    navigate(`/trips/${id}?tab=${next.id}`, { replace: true });
+  }
+
+  // Swipe left for the next tab, right for the one before. The content follows the
+  // finger, and holds back at the first and last tab where there is nowhere to go.
+  const swipe = useSwipe({
+    onSwipe: (direction) => go(index + direction),
+    onDrag: (dx) => {
+      const el = panel.current;
+      if (!el) return;
+      const nowhere = (dx > 0 && index === 0) || (dx < 0 && index === TABS.length - 1);
+      el.style.transform = dx ? `translateX(${dx * (nowhere ? 0.12 : 0.35)}px)` : '';
+      el.classList.toggle('is-dragging', dx !== 0);
+    },
+  });
+
+  // This is the trip the app opens on next time.
+  useEffect(() => rememberTrip(id), [id]);
 
   const balances = useMemo(
-    () => (trip ? computeBalances(trip.members.map((m) => m.id), trip.expenses) : new Map<string, number>()),
+    () => (trip ? computeBalances(onTrip(trip).map((m) => m.id), trip.expenses) : new Map<string, number>()),
     [trip],
   );
 
   if (!trip) {
     return (
       <main className="screen">
-        <TopBar backTo="/" />
-        {error ? <ErrorNote>{error}</ErrorNote> : <p className="loading">Loading the trip…</p>}
+        <AppBar title={missing ? 'Trip not found' : ''} onMenu={() => setDrawer(true)} />
+        {missing ? (
+          <div className="stack">
+            <ErrorNote>That trip is not on this phone. It may have been deleted, or you were taken off it.</ErrorNote>
+            <Button variant="secondary" onClick={() => navigate('/', { replace: true })}>
+              Go to your trips
+            </Button>
+          </div>
+        ) : (
+          <p className="loading">Loading the trip…</p>
+        )}
+        <TripDrawer open={drawer} onClose={() => setDrawer(false)} />
       </main>
     );
   }
 
-  const mine = balances.get(trip.myMemberId) ?? 0;
   const nameOf = (memberId: string) => trip.members.find((m) => m.id === memberId)?.name ?? 'Someone';
 
   return (
-    <main className="screen has-dock">
-      <TopBar backTo="/" />
-      <Ticket
-        top={
-          <div className="ticket-heading">
-            <span className="ticket-emoji" aria-hidden="true">
-              {trip.emoji}
-            </span>
-            <div>
-              <h1 className="ticket-name">{trip.name}</h1>
-              <p className="ticket-sub">
-                {trip.members.length === 1 ? 'Just you so far' : `${trip.members.length} people`}
-                {trip.archived && ', finished'}
-              </p>
-            </div>
-          </div>
-        }
-        bottom={
-          <dl className="ticket-figures">
-            <div>
-              <dt>Total spent</dt>
-              <dd>{formatMoney(totalSpent(trip.expenses), trip.currency)}</dd>
-            </div>
-            <div>
-              <dt>{mine > 0 ? 'You get back' : mine < 0 ? 'You owe' : 'Your balance'}</dt>
-              <dd>{mine === 0 ? 'Settled' : formatMoney(Math.abs(mine), trip.currency)}</dd>
-            </div>
-          </dl>
-        }
-      />
+    <main className="screen has-dock is-swipeable" {...swipe}>
+      <AppBar title={trip.name} onMenu={() => setDrawer(true)} />
 
-      <div className="tabs" role="tablist" aria-label="Trip sections">
-        {TABS.map((t) => (
+      <div
+        className="tabs"
+        role="tablist"
+        aria-label="Trip sections"
+        onKeyDown={(event) => {
+          // Arrow keys move between tabs, as they do in any tab list.
+          const to =
+            event.key === 'ArrowRight' ? (index + 1) % TABS.length
+            : event.key === 'ArrowLeft' ? (index + TABS.length - 1) % TABS.length
+            : event.key === 'Home' ? 0
+            : event.key === 'End' ? TABS.length - 1
+            : null;
+          if (to === null) return;
+          event.preventDefault();
+          go(to);
+          tabButtons.current[to]?.focus();
+        }}
+      >
+        {TABS.map((t, i) => (
           <button
             key={t.id}
+            ref={(el) => {
+              tabButtons.current[i] = el;
+            }}
             type="button"
             role="tab"
             id={`tab-${t.id}`}
             aria-selected={tab === t.id}
             aria-controls="tab-panel"
+            tabIndex={tab === t.id ? 0 : -1}
             className="tab"
-            onClick={() => navigate(`/trips/${id}?tab=${t.id}`, { replace: true })}
+            onClick={() => go(i)}
           >
             {t.label}
           </button>
         ))}
       </div>
 
-      <div id="tab-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+      <div
+        key={tab}
+        ref={panel}
+        id="tab-panel"
+        role="tabpanel"
+        aria-labelledby={`tab-${tab}`}
+        className={`tab-panel ${enter ? `enter-${enter}` : ''}`}
+      >
         {tab === 'expenses' && <ExpensesTab trip={trip} nameOf={nameOf} />}
         {tab === 'balances' && <BalancesTab trip={trip} balances={balances} nameOf={nameOf} />}
         {tab === 'people' && <PeopleTab trip={trip} />}
@@ -98,6 +143,7 @@ export function Trip({ id }: { id: string }) {
       <div className="dock">
         <Button onClick={() => navigate(`/trips/${id}/add`)}>Add expense</Button>
       </div>
+      <TripDrawer open={drawer} onClose={() => setDrawer(false)} currentId={trip.id} />
     </main>
   );
 }
@@ -116,16 +162,22 @@ function myEffect(expense: Expense, me: string, currency: string): { text: strin
 function ExpensesTab({ trip, nameOf }: { trip: TripDetail; nameOf: (id: string) => string }) {
   const [payment, setPayment] = useState<Expense | null>(null);
   const toast = useToast();
+  const { unsynced } = useLocal();
   const { busy, error, run } = useAction();
   const me = trip.myMemberId;
+  /** A small mark on anything this phone has not got onto the server yet. */
+  const waiting = (expenseId: string) =>
+    unsynced.has(expenseId) && (
+      <span className="sync-dot" title="Waiting to sync">
+        <span className="visually-hidden">Waiting to sync. </span>
+      </span>
+    );
   const who = (memberId: string) => (memberId === me ? 'You' : nameOf(memberId));
 
   if (trip.expenses.length === 0) {
     return (
       <div className="empty">
-        <p className="empty-art" aria-hidden="true">
-          🧾
-        </p>
+        <Kitty hue="olive" mood="up" shape={2} className="empty-kitty" />
         <h2>Nothing logged yet</h2>
         <p>Add the first expense: what it was, who paid, and who shared it.</p>
       </div>
@@ -140,12 +192,9 @@ function ExpensesTab({ trip, nameOf }: { trip: TripDetail; nameOf: (id: string) 
   }
 
   async function deletePayment() {
-    const fresh = await run(() => api.deleteExpense(trip.id, payment!.id));
-    if (fresh) {
-      putTrip(fresh);
-      setPayment(null);
-      toast('Payment deleted');
-    }
+    if ((await run(() => changes.deleteExpense(trip.id, payment!.id).then(() => true))) !== true) return;
+    setPayment(null);
+    toast('Payment deleted');
   }
 
   return (
@@ -153,21 +202,24 @@ function ExpensesTab({ trip, nameOf }: { trip: TripDetail; nameOf: (id: string) 
       {days.map((day) => (
         <section key={day.date} className="day">
           <h2 className="day-label">{dateLabel(day.date)}</h2>
-          <ul className="rows">
+          <ul className="rows group">
             {day.items.map((expense) => {
               if (expense.kind === 'settlement') {
                 const to = expense.shares[0]?.memberId ?? '';
                 return (
                   <li key={expense.id}>
                     <button type="button" className="row" onClick={() => setPayment(expense)}>
-                      <span className="row-icon is-payment" aria-hidden="true">
-                        💸
+                      <span className="badge is-outline" aria-hidden="true">
+                        <PaymentIcon />
                       </span>
                       <span className="row-main">
                         <span className="row-title">
                           {who(expense.paidBy)} paid {to === me ? 'you' : nameOf(to)} back
                         </span>
-                        <span className="row-sub">Settle-up payment</span>
+                        <span className="row-sub">
+                          {waiting(expense.id)}
+                          Settle-up payment
+                        </span>
                       </span>
                       <span className="row-side">
                         <span className="row-amount">{formatMoney(expense.amountMinor, trip.currency)}</span>
@@ -180,12 +232,11 @@ function ExpensesTab({ trip, nameOf }: { trip: TripDetail; nameOf: (id: string) 
               return (
                 <li key={expense.id}>
                   <Link to={`/trips/${trip.id}/expenses/${expense.id}`} className="row">
-                    <span className="row-icon" aria-hidden="true">
-                      {categoryEmoji(expense.category)}
-                    </span>
+                    <CategoryBadge category={expense.category} />
                     <span className="row-main">
                       <span className="row-title">{expense.description}</span>
                       <span className="row-sub">
+                        {waiting(expense.id)}
                         {who(expense.paidBy)} paid {formatMoney(expense.amountMinor, trip.currency)}
                       </span>
                     </span>
@@ -224,60 +275,66 @@ function BalancesTab({ trip, balances, nameOf }: { trip: TripDetail; balances: M
   const categories = useMemo(() => spendByCategory(trip.expenses), [trip.expenses]);
   const me = trip.myMemberId;
   const who = (memberId: string) => (memberId === me ? 'You' : nameOf(memberId));
-  const largest = categories[0]?.amountMinor ?? 0;
 
   if (trip.expenses.length === 0) {
     return (
       <div className="empty">
-        <p className="empty-art" aria-hidden="true">
-          ⚖️
-        </p>
+        <Kitty hue="blue" mood="sleepy" shape={1} className="empty-kitty" />
         <h2>No balances yet</h2>
         <p>Once there are expenses, this shows who owes whom and the quickest way to settle.</p>
       </div>
     );
   }
 
+  const total = totalSpent(trip.expenses);
+  const tone = (balance: number) => (balance > 0 ? 'plus' : balance < 0 ? 'minus' : 'even');
+
   return (
     <>
-      <section className="block">
-        <h2 className="block-title">Settle up</h2>
-        {transfers.length === 0 ? (
-          <p className="all-square">Everyone is settled up. Nobody owes anything.</p>
-        ) : (
-          <ul className="rows">
-            {transfers.map((t) => (
-              <li key={`${t.from}-${t.to}`} className="row is-static">
-                <span className="row-main">
-                  <span className="row-title">
-                    {who(t.from)} {t.from === me ? 'pay' : 'pays'} {t.to === me ? 'you' : nameOf(t.to)}
+      <section className="day">
+        <h2 className="day-label">Settle up</h2>
+        <ul className="rows group">
+          {transfers.length === 0 ? (
+            <li className="row is-static">
+              <span className="row-main">
+                <span className="row-title">Everyone is settled up</span>
+                <span className="row-sub">Nobody owes anything.</span>
+              </span>
+            </li>
+          ) : (
+            transfers.map((t) => (
+              <li key={`${t.from}-${t.to}`}>
+                <button type="button" className="row" onClick={() => setPaying(t)}>
+                  <Avatar member={{ id: t.from, name: nameOf(t.from) }} members={trip.members} />
+                  <span className="row-main">
+                    <span className="row-title is-wrap">
+                      {who(t.from)} {t.from === me ? 'pay' : 'pays'} {t.to === me ? 'you' : nameOf(t.to)}
+                    </span>
+                    <span className="row-money">{formatMoney(t.amountMinor, trip.currency)}</span>
                   </span>
-                  <span className="row-amount">{formatMoney(t.amountMinor, trip.currency)}</span>
-                </span>
-                <Button variant="secondary" className="btn-small" onClick={() => setPaying(t)}>
-                  Mark as paid
-                </Button>
+                  <span className="row-tag">Mark as paid</span>
+                </button>
               </li>
-            ))}
-          </ul>
-        )}
+            ))
+          )}
+        </ul>
       </section>
 
-      <section className="block">
-        <h2 className="block-title">Where everyone stands</h2>
-        <ul className="rows">
-          {trip.members.map((member) => {
+      <section className="day">
+        <h2 className="day-label">Everyone</h2>
+        <ul className="rows group">
+          {onTrip(trip).map((member) => {
             const balance = balances.get(member.id) ?? 0;
             return (
               <li key={member.id} className="row is-static">
-                <Avatar member={member} members={trip.members} />
+                <Avatar member={member} members={trip.members} mood={moodFor(balance)} />
                 <span className="row-main">
                   <span className="row-title">
                     {member.name}
                     {member.id === me && <span className="you-tag"> (you)</span>}
                   </span>
                 </span>
-                <span className={`row-effect tone-${balance > 0 ? 'plus' : balance < 0 ? 'minus' : 'even'}`}>
+                <span className={`row-effect tone-${tone(balance)}`}>
                   {balance > 0
                     ? `gets back ${formatMoney(balance, trip.currency)}`
                     : balance < 0
@@ -291,23 +348,19 @@ function BalancesTab({ trip, balances, nameOf }: { trip: TripDetail; balances: M
       </section>
 
       {categories.length > 0 && (
-        <section className="block">
-          <h2 className="block-title">Where the money went</h2>
-          <ul className="bars">
-            {categories.map((c) => {
-              const category = CATEGORIES.find((x) => x.id === c.category);
-              return (
-                <li key={c.category}>
-                  <span className="bar-label">
-                    <span aria-hidden="true">{category?.emoji}</span> {category?.label ?? 'Other'}
-                  </span>
-                  <span className="bar-amount">{formatMoney(c.amountMinor, trip.currency)}</span>
-                  <span className="bar-track" aria-hidden="true">
-                    <span className="bar-fill" style={{ width: `${Math.max(4, (c.amountMinor / largest) * 100)}%` }} />
-                  </span>
-                </li>
-              );
-            })}
+        <section className="day">
+          <h2 className="day-label">{formatMoney(total, trip.currency)} spent</h2>
+          <ul className="rows group">
+            {categories.map((c) => (
+              <li key={c.category} className="row is-static">
+                <CategoryBadge category={c.category} />
+                <span className="row-main">
+                  <span className="row-title">{CATEGORIES.find((x) => x.id === c.category)?.label ?? 'Other'}</span>
+                  <span className="row-sub">{Math.max(1, Math.round((c.amountMinor / total) * 100))}% of the total</span>
+                </span>
+                <span className="row-amount">{formatMoney(c.amountMinor, trip.currency)}</span>
+              </li>
+            ))}
           </ul>
         </section>
       )}
@@ -338,12 +391,9 @@ function PaymentSheet({
       setError('Enter the amount that was paid.');
       return;
     }
-    const fresh = await run(() => api.settle(trip.id, { from: transfer.from, to: transfer.to, amountMinor, spentOn: today() }));
-    if (fresh) {
-      putTrip(fresh);
-      toast('Payment recorded');
-      onClose();
-    }
+    if ((await run(() => changes.settle(trip.id, { from: transfer.from, to: transfer.to, amountMinor, spentOn: today() }).then(() => true))) !== true) return;
+    toast('Payment recorded');
+    onClose();
   }
 
   return (
@@ -374,9 +424,11 @@ function PeopleTab({ trip }: { trip: TripDetail }) {
   const [settings, setSettings] = useState(false);
   const { busy, error, run } = useAction();
   const toast = useToast();
-  const waiting = trip.members.filter((m) => !m.joined).length;
+  const people = onTrip(trip);
+  const waiting = people.filter((m) => !m.joined).length;
 
   async function invite() {
+    if (!trip.inviteToken) return;
     const result = await shareOrCopy({
       title: `Join ${trip.name} on Trip Kitty`,
       text: `Join “${trip.name}” on Trip Kitty so we can split expenses.`,
@@ -387,31 +439,15 @@ function PeopleTab({ trip }: { trip: TripDetail }) {
   }
 
   async function add() {
-    const fresh = await run(() => api.addMember(trip.id, name));
-    if (fresh) {
-      putTrip(fresh);
-      setName('');
-    }
+    if ((await run(() => changes.addMember(trip.id, name).then(() => true))) === true) setName('');
   }
 
   return (
     <>
-      <section className="invite">
-        <div>
-          <h2>Invite the group</h2>
-          <p>
-            {waiting === 0
-              ? 'Anyone with the link can join this trip and add expenses.'
-              : `${waiting} ${waiting === 1 ? 'person has' : 'people have'} not joined yet. Send the link so they can add expenses too.`}
-          </p>
-        </div>
-        <Button onClick={invite}>Share invite link</Button>
-      </section>
-
-      <section className="block">
-        <h2 className="block-title">On this trip</h2>
-        <ul className="rows">
-          {trip.members.map((member) => (
+      <section className="day">
+        <h2 className="day-label">On this trip</h2>
+        <ul className="rows group">
+          {people.map((member) => (
             <li key={member.id}>
               <button type="button" className="row" onClick={() => setEditing(member)}>
                 <Avatar member={member} members={trip.members} />
@@ -441,10 +477,37 @@ function PeopleTab({ trip }: { trip: TripDetail }) {
         <ErrorNote>{error}</ErrorNote>
       </section>
 
-      <section className="block">
-        <Button variant="quiet" onClick={() => setSettings(true)}>
-          Trip settings
-        </Button>
+      <section className="day">
+        <ul className="rows group">
+          <li>
+            <button type="button" className="row" onClick={invite} disabled={!trip.inviteToken}>
+              <span className="badge hue-pink" aria-hidden="true">
+                <LinkIcon />
+              </span>
+              <span className="row-main">
+                <span className="row-title">Share invite link</span>
+                <span className="row-sub">
+                  {!trip.inviteToken
+                    ? 'Ready once this trip syncs'
+                    : waiting === 0
+                      ? 'Anyone with the link can join'
+                      : `${waiting} ${waiting === 1 ? 'person has' : 'people have'} not joined yet`}
+                </span>
+              </span>
+            </button>
+          </li>
+          <li>
+            <button type="button" className="row" onClick={() => setSettings(true)}>
+              <span className="badge is-outline" aria-hidden="true">
+                <SettingsIcon />
+              </span>
+              <span className="row-main">
+                <span className="row-title">Trip settings</span>
+                <span className="row-sub">Name, stamp, or finish the trip</span>
+              </span>
+            </button>
+          </li>
+        </ul>
       </section>
 
       {editing && <MemberSheet trip={trip} member={editing} onClose={() => setEditing(null)} />}
@@ -459,13 +522,10 @@ function MemberSheet({ trip, member, onClose }: { trip: TripDetail; member: Memb
   const toast = useToast();
   const isMe = member.id === trip.myMemberId;
 
-  async function apply(action: () => Promise<TripDetail>, done: string) {
-    const fresh = await run(action);
-    if (fresh) {
-      putTrip(fresh);
-      toast(done);
-      onClose();
-    }
+  async function apply(action: () => Promise<void>, done: string) {
+    if ((await run(() => action().then(() => true))) !== true) return;
+    toast(done);
+    onClose();
   }
 
   return (
@@ -474,7 +534,7 @@ function MemberSheet({ trip, member, onClose }: { trip: TripDetail; member: Memb
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
-          void apply(() => api.renameMember(trip.id, member.id, name), 'Name saved');
+          void apply(() => changes.renameMember(trip.id, member.id, name), 'Name saved');
         }}
       >
         <label className="field">
@@ -492,14 +552,14 @@ function MemberSheet({ trip, member, onClose }: { trip: TripDetail; member: Memb
             If {member.name} lost access to their account, unlink it. They can then make a new account, open the invite link and pick themselves
             again. Their expenses stay.
           </p>
-          <Button variant="secondary" busy={busy} onClick={() => apply(() => api.unlinkMember(trip.id, member.id), 'Account unlinked')}>
+          <Button variant="secondary" busy={busy} onClick={() => apply(() => changes.unlinkMember(trip.id, member.id), 'Account unlinked')}>
             Unlink account
           </Button>
         </div>
       )}
       {!isMe && (
         <div className="sheet-extra">
-          <Button variant="danger" busy={busy} onClick={() => apply(() => api.removeMember(trip.id, member.id), `${member.name} removed`)}>
+          <Button variant="danger" busy={busy} onClick={() => apply(() => changes.removeMember(trip.id, member.id), `${member.name} removed`)}>
             Remove from trip
           </Button>
         </div>
@@ -514,13 +574,10 @@ function SettingsSheet({ trip, onClose }: { trip: TripDetail; onClose: () => voi
   const { busy, error, run } = useAction();
   const toast = useToast();
 
-  async function apply(input: Parameters<typeof api.updateTrip>[1], done: string) {
-    const fresh = await run(() => api.updateTrip(trip.id, input));
-    if (fresh) {
-      putTrip(fresh);
-      toast(done);
-      onClose();
-    }
+  async function apply(input: { name?: string; emoji?: string; archived?: boolean }, done: string) {
+    if ((await run(() => changes.updateTrip(trip.id, input).then(() => true))) !== true) return;
+    toast(done);
+    onClose();
   }
 
   return (

@@ -42,24 +42,16 @@ export interface SentCode {
   devCode?: string;
 }
 
-export interface TripSummary {
-  id: string;
-  name: string;
-  emoji: string;
-  currency: string;
-  archived: boolean;
-  createdAt: number;
-  memberCount: number;
-  totalMinor: number;
-  /** Positive: the others owe you. Negative: you owe. */
-  myBalanceMinor: number;
-}
-
 export interface Member {
   id: string;
   name: string;
   /** True once a real account is attached to this person. */
   joined: boolean;
+  /**
+   * Taken off the trip. Kept in the list so old payments still have a name and
+   * everyone keeps their colour; screens show only the others.
+   */
+  removed: boolean;
 }
 
 export interface Share {
@@ -90,10 +82,14 @@ export interface TripDetail {
   emoji: string;
   currency: string;
   archived: boolean;
-  inviteToken: string;
+  createdAt: number;
+  /** Made by the server, so null for a trip started offline until it first syncs. */
+  inviteToken: string | null;
   myMemberId: string;
   members: Member[];
   expenses: Expense[];
+  /** Goes up by one with every change the server applies to the trip. 0 for a trip not yet on the server. */
+  version: number;
 }
 
 export interface InvitePreview {

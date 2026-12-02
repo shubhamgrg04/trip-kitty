@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { InvitePreview } from '../../shared/types';
 import { api } from '../api';
-import { Ticket } from '../components/Ticket';
-import { Button, ErrorNote, TopBar, useAction } from '../components/ui';
+import { companionHue, hueFor, Kitty } from '../components/Kitty';
+import { Brand, Button, ErrorNote, TopBar, useAction } from '../components/ui';
+import { eraseLocal, syncNow } from '../data';
 import { nameList } from '../format';
 import { navigate } from '../router';
 import { useSession } from '../store';
@@ -27,7 +28,10 @@ export function Join({ token }: { token: string }) {
 
   async function join(memberId?: string) {
     const result = await run(() => api.join(token, memberId));
-    if (result) navigate(`/trips/${result.tripId}`, { replace: true });
+    if (!result) return;
+    // Fetch the trip onto this phone before opening it.
+    await syncNow();
+    navigate(`/trips/${result.tripId}`, { replace: true });
   }
 
   if (!invite) {
@@ -49,21 +53,18 @@ export function Join({ token }: { token: string }) {
 
   return (
     <main className="screen">
-      {user ? <TopBar backTo="/" /> : <p className="wordmark">Trip Kitty</p>}
-      <Ticket
-        top={
-          <div className="ticket-heading">
-            <span className="ticket-emoji" aria-hidden="true">
-              {invite.emoji}
-            </span>
-            <div>
-              <p className="ticket-sub">You are invited to</p>
-              <h1 className="ticket-name">{invite.name}</h1>
-            </div>
-          </div>
-        }
-        bottom={<p className="ticket-note">With {nameList(invite.memberNames)}</p>}
-      />
+      {user ? <TopBar backTo="/" /> : <Brand />}
+      <div className="peek">
+        <Kitty hue={companionHue(hueFor(invite.tripId))} mood="down" />
+        <section className={`card invite-card hue-${hueFor(invite.tripId)}`}>
+          <span className="stamp" aria-hidden="true">
+            {invite.emoji}
+          </span>
+          <p className="card-lead">You are invited to</p>
+          <h1 className="card-title">{invite.name}</h1>
+          <p>With {nameList(invite.memberNames)}</p>
+        </section>
+      </div>
 
       {!user && (
         <section className="block">
@@ -95,10 +96,13 @@ export function Join({ token }: { token: string }) {
           <ErrorNote>{error}</ErrorNote>
           <Button
             variant="quiet"
-            onClick={async () => {
-              await api.signOut().catch(() => {});
-              setUser(null);
-            }}
+            onClick={() =>
+              run(async () => {
+                await api.signOut();
+                await eraseLocal(user.id);
+                setUser(null);
+              })
+            }
           >
             Not {user.name}? Sign out
           </Button>
@@ -132,7 +136,7 @@ export function LinkDevice({ token }: { token: string }) {
 
   return (
     <main className="screen">
-      <p className="wordmark">Trip Kitty</p>
+      <Brand />
       {loadError && (
         <>
           <ErrorNote>{loadError}</ErrorNote>

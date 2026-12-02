@@ -20,6 +20,12 @@ function check(label, ok, detail = '') {
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 
+// The app limits sign-in codes per network address, and every phone here shares one.
+// Each run gets its own made-up address so back-to-back runs stay under the limit.
+// (Cloudflare sets this header itself in production, so the real limit is unaffected.)
+const octet = () => Math.floor(Math.random() * 250) + 1;
+const RUN_IP = `10.${octet()}.${octet()}.${octet()}`;
+
 /** A separate "phone": its own cookies and its own passkey store. */
 async function phone({ dark = false } = {}) {
   const context = await browser.newContext({
@@ -28,6 +34,9 @@ async function phone({ dark = false } = {}) {
     isMobile: true,
     hasTouch: true,
     colorScheme: dark ? 'dark' : 'light',
+    // The kittens pop up when a card appears; without motion the screenshots catch them sitting still.
+    reducedMotion: 'reduce',
+    extraHTTPHeaders: { 'CF-Connecting-IP': RUN_IP },
   });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
@@ -100,6 +109,51 @@ async function addExpense(page, { amount, what, category, paidBy, split, rows })
 }
 const save = (page) => page.getByRole('button', { name: 'Add expense' }).click();
 
+const tab = (page, name) => page.getByRole('tab', { name }).click();
+
+/** Your own line in the Balances tab, then the trip's total spend. */
+async function myBalance(page) {
+  await tab(page, 'Balances');
+  const mine = await page.getByRole('listitem').filter({ hasText: '(you)' }).innerText();
+  const total = await page.getByRole('heading', { name: /spent$/ }).innerText();
+  return `${mine}\n${total}`;
+}
+
+/** The menu button reads plain "Your trips" once nothing is waiting to sync. */
+const synced = (page) => page.getByRole('button', { name: 'Your trips', exact: true }).waitFor({ timeout: 30_000 });
+
+/** Back online, and the app told so (as the phone would when its connection returns). */
+async function reconnect(phone) {
+  await phone.context.setOffline(false);
+  await phone.page.evaluate(() => window.dispatchEvent(new Event('online')));
+}
+
+/** The app comes back to the front, which makes it sync. */
+const refocus = (page) => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+
+/**
+ * One DevTools session per phone for its touchscreen, kept open: closing a second
+ * session switches off the phone's virtual passkey, and its next sign-in never finishes.
+ */
+const touchscreens = new WeakMap();
+
+/** A finger dragged across the screen, sent the way the phone's touchscreen would send it. */
+async function drag(page, [fromX, fromY], [toX, toY], steps = 8) {
+  if (!touchscreens.has(page)) touchscreens.set(page, await page.context().newCDPSession(page));
+  const cdp = touchscreens.get(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: fromX, y: fromY }] });
+  for (let i = 1; i <= steps; i++) {
+    const point = { x: fromX + ((toX - fromX) * i) / steps, y: fromY + ((toY - fromY) * i) / steps };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] });
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(300);
+}
+const selectedTab = (page) => page.locator('[role="tab"][aria-selected="true"]').innerText();
+
+/** Titles of the expenses listed (payments are worded from each person's side, so they are left out). */
+const expenseTitles = (page) => page.locator('#tab-panel a.row .row-title').allInnerTexts();
+
 try {
   // --- Asha creates an account and a trip -----------------------------------
   const asha = await phone();
@@ -108,7 +162,7 @@ try {
   await shot(asha.page, '01-welcome');
 
   await createAccount(asha.page, 'Asha', mail('asha'), { shots: '01' });
-  await asha.page.getByRole('heading', { name: 'Your trips' }).waitFor();
+  await asha.page.getByRole('heading', { name: 'No trips yet' }).waitFor();
   check('create account with a checked email and a passkey', true);
   await shot(asha.page, '02-trips-empty');
 
@@ -123,11 +177,14 @@ try {
   await shot(asha.page, '03-new-trip');
   await asha.page.getByRole('button', { name: 'Create trip' }).click();
   await asha.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
-  check('create a trip with four people', (await text(asha.page)).includes('4 people'));
+  const aboveTabs = await asha.page.locator('main > *').first().innerText();
+  const secondRole = await asha.page.locator('main > *').nth(1).getAttribute('role');
+  check('the trip shows only its name above the tabs', aboveTabs.trim() === 'Goa, December' && secondRole === 'tablist', aboveTabs);
   await shot(asha.page, '04-trip-empty');
 
   // --- Expenses, one for each way of splitting ------------------------------
   await addExpense(asha.page, { amount: '3200', what: 'Dinner at the shack' });
+  check('create a trip with four people', (await text(asha.page)).includes('Split between 4 people'));
   await shot(asha.page, '05-expense-equal');
   await save(asha.page);
   await asha.page.getByText('Dinner at the shack').waitFor();
@@ -175,13 +232,16 @@ try {
   await save(asha.page);
   await asha.page.getByText('Ferry tickets').waitFor();
   check('amounts split: Asha lent 600', (await text(asha.page)).includes('you lent ₹600'));
+  await synced(asha.page);
+  check('changes reach the server', (await asha.page.locator('.sync-dot').count()) === 0);
   await shot(asha.page, '09-trip-expenses');
 
   // Asha: +2400 -900 -3840 +600 = -1740
-  const header = await asha.page.locator('.ticket').innerText();
-  check('trip header: total 15,600.50 and Asha owes 1,740', header.includes('₹15,600.50') && header.includes('You owe') && header.includes('₹1,740'), header);
+  const header = await myBalance(asha.page);
+  check('balances: total 15,600.50 spent and Asha owes 1,740', header.includes('₹15,600.50 spent') && header.includes('owes ₹1,740'), header);
 
   // --- Edit, then delete ------------------------------------------------------
+  await tab(asha.page, 'Expenses');
   await asha.page.getByText('Ferry tickets').click();
   await asha.page.getByRole('heading', { name: 'Edit expense' }).waitFor();
   check('editing restores the typed amounts', (await asha.page.getByLabel('Asha: amount').inputValue()) === '400.5');
@@ -191,7 +251,7 @@ try {
   check('edit an expense', true);
 
   // --- Balances and settling up ----------------------------------------------
-  await asha.page.getByRole('tab', { name: 'Balances' }).click();
+  await tab(asha.page, 'Balances');
   await asha.page.getByRole('heading', { name: 'Settle up' }).waitFor();
   const balances = await text(asha.page);
   // Net: Asha -1740, Rohan +1800-800-450-1920-300 = -1670, Meera +9600-800-450-1920 = +6430, Kabir -800-1920-300 = -3020
@@ -204,16 +264,43 @@ try {
   await shot(asha.page, '11-record-payment');
   await asha.page.getByRole('button', { name: 'Record payment' }).click();
   await asha.page.getByText('Payment recorded').waitFor();
-  const afterPayment = await asha.page.locator('.ticket').innerText();
-  check('recording a payment settles Asha', afterPayment.includes('Settled'), afterPayment);
-  check('a payment is not counted as spending', afterPayment.includes('₹15,600.50'));
+  const afterPayment = await myBalance(asha.page);
+  check('recording a payment settles Asha', afterPayment.includes('settled'), afterPayment);
+  check('a payment is not counted as spending', afterPayment.includes('₹15,600.50 spent'));
 
   // --- People and the invite link --------------------------------------------
-  await asha.page.getByRole('tab', { name: 'People' }).click();
-  await asha.page.getByRole('heading', { name: 'Invite the group' }).waitFor();
+  await tab(asha.page, 'People');
+  await asha.page.getByRole('heading', { name: 'On this trip' }).waitFor();
+  check('people: the invite link and trip settings are plain rows', await asha.page.getByRole('button', { name: /Share invite link/ }).isEnabled());
+  await synced(asha.page);
   await shot(asha.page, '12-people');
   const tripId = asha.page.url().split('/trips/')[1].split('?')[0];
   const inviteToken = await asha.page.evaluate(async (id) => (await (await fetch(`/api/trips/${id}`)).json()).inviteToken, tripId);
+
+  // --- Swiping between tabs -----------------------------------------------------
+  // Started on the list of people, not the box for typing a name, which swipes leave alone.
+  const rohanRow = await asha.page.getByRole('button', { name: /^Rohan/ }).boundingBox();
+  const rowY = rohanRow.y + rohanRow.height / 2;
+  await drag(asha.page, [320, rowY], [70, rowY]);
+  check('swiping left on the last tab stays there', (await selectedTab(asha.page)) === 'People');
+  check('and does not open the person it started on', (await asha.page.getByRole('dialog').count()) === 0);
+  await drag(asha.page, [70, rowY], [320, rowY]);
+  await asha.page.getByRole('heading', { name: 'Settle up' }).waitFor();
+  check('swiping right goes to the tab before', (await selectedTab(asha.page)) === 'Balances' && asha.page.url().includes('tab=balances'));
+  await drag(asha.page, [70, 500], [320, 500]);
+  await asha.page.getByText('Ferry to the island').waitFor();
+  check('and again, to Expenses', (await selectedTab(asha.page)) === 'Expenses');
+  const ferry = await asha.page.getByText('Ferry to the island').boundingBox();
+  await drag(asha.page, [330, ferry.y + ferry.height / 2], [80, ferry.y + ferry.height / 2]);
+  await asha.page.getByRole('heading', { name: 'Settle up' }).waitFor();
+  check('a swipe that starts on an expense switches tab rather than opening it', !asha.page.url().includes('/expenses/'));
+  await drag(asha.page, [200, 500], [170, 500], 3);
+  check('a short drag springs back', (await selectedTab(asha.page)) === 'Balances');
+  await drag(asha.page, [200, 650], [230, 300]);
+  check('a mostly up-and-down drag scrolls instead', (await selectedTab(asha.page)) === 'Balances');
+  await asha.page.getByRole('tab', { name: 'Balances' }).focus();
+  await asha.page.keyboard.press('ArrowRight');
+  check('the arrow keys move between tabs too', (await selectedTab(asha.page)) === 'People');
 
   // --- Rohan joins from the invite link on his own phone ----------------------
   const rohan = await phone({ dark: true });
@@ -224,56 +311,126 @@ try {
   await rohan.page.getByRole('heading', { name: 'Which one are you?' }).waitFor();
   await rohan.page.getByRole('button', { name: 'I’m Rohan' }).click();
   await rohan.page.getByRole('tab', { name: 'Expenses' }).waitFor();
-  const rohanHeader = await rohan.page.locator('.ticket').innerText();
-  check('Rohan joins as the existing Rohan and sees his balance', rohanHeader.includes('You owe') && rohanHeader.includes('₹1,670'), rohanHeader);
+  await rohan.page.getByText('Ferry to the island').waitFor();
   await shot(rohan.page, '14-trip-dark');
-  await rohan.page.getByRole('tab', { name: 'Balances' }).click();
+  const rohanHeader = await myBalance(rohan.page);
+  check('Rohan joins as the existing Rohan and sees his balance', rohanHeader.includes('Rohan') && rohanHeader.includes('owes ₹1,670'), rohanHeader);
   await rohan.page.getByRole('heading', { name: 'Settle up' }).waitFor();
   await shot(rohan.page, '15-balances-dark');
   await rohan.page.getByRole('button', { name: 'Add expense' }).click();
   await rohan.page.getByLabel('What was it for').waitFor();
   await shot(rohan.page, '16-expense-dark');
+  await rohan.page.getByRole('button', { name: 'Back' }).click();
+  await tab(rohan.page, 'Expenses');
 
-  // Someone who is not on a trip cannot read it.
+  // Someone who is not on a trip cannot read it or change it.
   const stranger = await phone();
   await stranger.page.goto(BASE);
   await createAccount(stranger.page, 'Stranger', mail('stranger'));
-  await stranger.page.getByRole('heading', { name: 'Your trips' }).waitFor();
+  await stranger.page.getByRole('heading', { name: 'No trips yet' }).waitFor();
   const status = await stranger.page.evaluate(async (id) => (await fetch(`/api/trips/${id}`)).status, tripId);
   check('a non-member gets 404 for the trip', status === 404, `status ${status}`);
+  // A fresh device id each run: the server ties each one to the first account that uses it.
   const forged = await stranger.page.evaluate(
-    async (id) =>
+    async ({ id, device }) =>
       (
-        await fetch(`/api/trips/${id}/expenses`, {
+        await fetch('/api/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ description: 'x', amountMinor: 100, paidBy: 'x', splitType: 'equal', category: 'food', spentOn: '2026-12-01', split: [] }),
+          body: JSON.stringify({
+            clientId: device,
+            versions: {},
+            mutations: [
+              {
+                id: 1,
+                at: Date.now(),
+                name: 'addExpense',
+                args: {
+                  tripId: id,
+                  expenseId: `${device}_expense`,
+                  input: { description: 'x', amountMinor: 100, paidBy: 'x', splitType: 'equal', category: 'food', spentOn: '2026-12-01', split: [] },
+                },
+              },
+            ],
+          }),
         })
-      ).status,
-    tripId,
+      ).json(),
+    { id: tripId, device: `stranger_${RUN}`.padEnd(16, '_') },
   );
-  check('a non-member cannot add expenses', forged === 404, `status ${forged}`);
+  check('a non-member cannot add expenses', forged.rejected?.length === 1 && !forged.tripIds?.includes(tripId), JSON.stringify(forged));
   await stranger.context.close();
+
+  // --- Two phones offline at once, then back online one after the other ----------
+  // Each adds an expense; Asha edits two, one of which Rohan deletes at the same time.
+  await asha.context.setOffline(true);
+  await rohan.context.setOffline(true);
+  await tab(asha.page, 'Expenses');
+
+  await addExpense(asha.page, { amount: '700', what: 'Taxi to the airport', category: 'Transport' });
+  await save(asha.page);
+  await asha.page.getByText('Taxi to the airport').waitFor();
+  check('offline: a new expense shows straight away', true);
+  check('offline: it is marked as waiting to sync', (await asha.page.locator('.sync-dot').count()) === 1);
+  const menu = await asha.page.locator('.menu-btn').getAttribute('aria-label');
+  check('offline: the menu says a change is waiting', menu.includes('Offline') && menu.includes('1 change'), menu);
+  await asha.page.getByText('Scooters, two days').click();
+  await asha.page.getByLabel('What was it for').fill('Scooters, three days');
+  await asha.page.getByRole('button', { name: 'Save changes' }).click();
+  await asha.page.getByText('Scooters, three days').waitFor();
+  await asha.page.getByText('Dinner at the shack').click();
+  await asha.page.getByLabel('What was it for').fill('Dinner at the beach shack');
+  await asha.page.getByRole('button', { name: 'Save changes' }).click();
+  await asha.page.getByText('Dinner at the beach shack').waitFor();
+  await shot(asha.page, '17-offline');
+
+  await addExpense(rohan.page, { amount: '450', what: 'Breakfast', category: 'Food', paidBy: 'You' });
+  await save(rohan.page);
+  await rohan.page.getByText('Breakfast').waitFor();
+  await rohan.page.getByText('Dinner at the shack').click();
+  await rohan.page.getByRole('button', { name: 'Delete expense' }).click();
+  await rohan.page.getByRole('dialog').getByRole('button', { name: 'Delete expense' }).click();
+  await rohan.page.getByText('Expense deleted').waitFor();
+  check('offline: deleting works too', !(await expenseTitles(rohan.page)).includes('Dinner at the shack'));
+
+  // Rohan reconnects first, so his delete reaches the server before Asha's edit.
+  await reconnect(rohan);
+  await synced(rohan.page);
+  await reconnect(asha);
+  await synced(asha.page);
+  await asha.page.getByText(/deleted “Dinner at the shack”/).waitFor();
+  check('an edit to an expense deleted on another phone is turned down, and the editor is told', true);
+  await refocus(rohan.page);
+  await rohan.page.getByText('Taxi to the airport').waitFor();
+  await asha.page.getByText('Breakfast').waitFor();
+  const ashaTitles = await expenseTitles(asha.page);
+  const rohanTitles = await expenseTitles(rohan.page);
+  check('both phones end up with the same expenses', JSON.stringify(ashaTitles) === JSON.stringify(rohanTitles), `${ashaTitles} | ${rohanTitles}`);
+  check('each has the other’s offline changes', ashaTitles.includes('Breakfast') && rohanTitles.includes('Taxi to the airport') && rohanTitles.includes('Scooters, three days'));
+  check('deleting wins over an edit made at the same time', !ashaTitles.some((t) => t.includes('Dinner')));
+  await shot(asha.page, '18-after-sync');
+  await tab(asha.page, 'Balances');
+  await tab(rohan.page, 'Balances');
+  const standings = (page) => page.locator('.row-effect').allInnerTexts();
+  check('both phones agree on who owes whom', JSON.stringify(await standings(asha.page)) === JSON.stringify(await standings(rohan.page)));
 
   // --- Sign out and back in with the passkey ----------------------------------
   await asha.page.goto(`${BASE}/account`);
   await asha.page.getByRole('heading', { name: 'Sign in on another device' }).waitFor();
-  await shot(asha.page, '17-account');
+  await shot(asha.page, '19-account');
   await asha.page.getByRole('button', { name: 'Create one-time link' }).click();
   const link = await asha.page.locator('.link-box').innerText();
   await asha.page.getByRole('button', { name: 'Sign out' }).click();
   await asha.page.getByRole('button', { name: 'Sign in with passkey' }).click();
-  await asha.page.getByRole('heading', { name: 'Your trips' }).waitFor();
-  check('sign out and sign back in with the passkey', (await text(asha.page)).includes('Goa, December'));
-  await shot(asha.page, '18-trips');
+  await asha.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
+  check('sign out, sign back in with the passkey, and land on the trip', (await text(asha.page)).includes('Taxi to the airport'));
 
   // --- A second device joins the same account through the one-time link ------
   const tablet = await phone();
   await tablet.page.goto(link);
   await tablet.page.getByRole('heading', { name: /Use Asha’s account/ }).waitFor();
   await tablet.page.getByRole('button', { name: 'Create passkey on this device' }).click();
-  await tablet.page.getByRole('heading', { name: 'Your trips' }).waitFor();
-  check('one-time link adds a second device to the account', (await text(tablet.page)).includes('Goa, December'));
+  await tablet.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
+  check('one-time link adds a second device to the account, which opens the trip', true);
   await tablet.page.goto(link);
   await tablet.page.getByRole('alert').waitFor();
   check('the link cannot be used twice', (await text(tablet.page)).includes('expired or was already used'));
@@ -297,25 +454,60 @@ try {
   await laptop.page.getByRole('button', { name: 'Save a passkey here' }).waitFor();
   await shot(laptop.page, '21-save-passkey');
   await laptop.page.getByRole('button', { name: 'Save a passkey here' }).click();
-  await laptop.page.getByRole('heading', { name: 'Your trips' }).waitFor();
-  check('sign in with an email code, then save a passkey', (await text(laptop.page)).includes('Goa, December'));
+  await laptop.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
+  check('sign in with an email code, then save a passkey', true);
+
+  // Signing out with a change still on the phone asks first.
+  await laptop.context.setOffline(true);
+  await addExpense(laptop.page, { amount: '120', what: 'Water bottles' });
+  await save(laptop.page);
+  await laptop.page.getByText('Water bottles').waitFor();
+  await laptop.page.goto(`${BASE}/account`).catch(() => {});
+  await laptop.context.setOffline(false);
   await laptop.page.goto(`${BASE}/account`);
+  await laptop.page.getByRole('heading', { name: 'Sign in on another device' }).waitFor();
   await laptop.page.getByRole('button', { name: 'Sign out' }).click();
+  await laptop.page.getByRole('button', { name: 'Sign in with passkey' }).waitFor();
+  check('a change made offline survives a reload and syncs before signing out', true);
+  await asha.page.goto(BASE);
+  await asha.page.getByText('Water bottles').waitFor({ timeout: 30_000 });
+  check('and reaches the other devices', true);
   await laptop.page.getByRole('button', { name: 'Sign in with passkey' }).click();
-  await laptop.page.getByRole('heading', { name: 'Your trips' }).waitFor();
+  await laptop.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
   check('the passkey saved after an email sign-in works', true);
   await laptop.context.close();
 
+  // --- The latest trip opens first; the others are in the drawer ------------------
+  await asha.page.getByRole('button', { name: 'Your trips', exact: true }).click();
+  const drawer = asha.page.getByRole('dialog', { name: 'Your trips' });
+  check('the drawer says everything is synced', (await drawer.innerText()).includes('Everything is synced.'));
+  await shot(asha.page, '22-drawer');
+  await drawer.getByRole('button', { name: 'Start a trip' }).click();
+  await asha.page.getByLabel('Trip name').fill('Pune weekend');
+  await asha.page.getByRole('button', { name: 'Create trip' }).click();
+  await asha.page.getByRole('heading', { name: 'Pune weekend' }).waitFor();
+  await asha.page.goto(BASE);
+  await asha.page.getByRole('heading', { name: 'Pune weekend' }).waitFor();
+  check('the app opens on the trip you had open last', true);
+  await asha.page.getByRole('button', { name: 'Your trips', exact: true }).click();
+  await drawer.getByRole('link', { name: /Goa, December/ }).click();
+  await asha.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
+  await asha.page.goto(BASE);
+  await asha.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
+  check('switching trips from the drawer changes which one opens first', true);
+
   // --- Finish the trip ----------------------------------------------------------
-  await asha.page.getByText('Goa, December').click();
-  await asha.page.getByRole('tab', { name: 'People' }).click();
+  await tab(asha.page, 'People');
   await asha.page.getByRole('button', { name: 'Trip settings' }).click();
   await asha.page.getByRole('button', { name: 'Mark trip as finished' }).click();
   await asha.page.getByText('Trip marked as finished').waitFor();
   await asha.page.goto(BASE);
-  await asha.page.getByRole('heading', { name: 'Finished' }).waitFor();
-  check('a finished trip moves to the Finished list', true);
-  await shot(asha.page, '19-trips-finished');
+  await asha.page.getByRole('heading', { name: 'Pune weekend' }).waitFor();
+  await asha.page.getByRole('button', { name: /Your trips/ }).click();
+  await drawer.getByRole('heading', { name: 'Finished' }).waitFor();
+  check('a finished trip moves to the Finished part of the drawer', (await drawer.innerText()).includes('Goa, December'));
+  await shot(asha.page, '23-drawer-finished');
+  await asha.page.keyboard.press('Escape');
 
   // --- Change email -------------------------------------------------------------
   await asha.page.goto(`${BASE}/account`);
@@ -326,7 +518,7 @@ try {
   await asha.page.getByRole('button', { name: 'Save email' }).click();
   await asha.page.getByRole('button', { name: 'Change email' }).waitFor();
   check('change email with a code sent to the new address', (await text(asha.page)).includes(mail('asha.new')));
-  await shot(asha.page, '22-account-email');
+  await shot(asha.page, '24-account-email');
 
   // --- Someone else at the front door --------------------------------------------
   const visitor = await phone();

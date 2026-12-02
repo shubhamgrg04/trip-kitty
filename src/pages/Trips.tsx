@@ -1,81 +1,54 @@
-import { useEffect, useState } from 'react';
-import { formatMoney, CURRENCIES } from '../../shared/money';
-import { TRIP_EMOJI, type TripSummary } from '../../shared/types';
-import { api } from '../api';
+import { useLayoutEffect, useState } from 'react';
+import { CURRENCIES } from '../../shared/money';
+import { TRIP_EMOJI } from '../../shared/types';
+import { AppBar, TripDrawer } from '../components/Drawer';
+import { CloseIcon } from '../components/Icons';
+import { Kitty } from '../components/Kitty';
 import { Avatar, Button, ErrorNote, TopBar, useAction } from '../components/ui';
-import { myBalanceLine } from '../format';
-import { Link, navigate } from '../router';
-import { putTrip, useSession } from '../store';
+import { changes, latestTrip } from '../data';
+import { navigate } from '../router';
+import { useLocal, useSession } from '../store';
 
-function TripStub({ trip }: { trip: TripSummary }) {
-  const balance = myBalanceLine(trip.myBalanceMinor, trip.currency);
-  return (
-    <li>
-      <Link to={`/trips/${trip.id}`} className="stub">
-        <span className="stub-emoji" aria-hidden="true">
-          {trip.emoji}
-        </span>
-        <span className="stub-body">
-          <span className="stub-name">{trip.name}</span>
-          <span className="stub-meta">
-            {trip.memberCount === 1 ? 'Just you' : `${trip.memberCount} people`}, {formatMoney(trip.totalMinor, trip.currency)} spent
-          </span>
-          <span className={`stub-balance tone-${balance.tone}`}>{balance.text}</span>
-        </span>
-      </Link>
-    </li>
-  );
-}
+/**
+ * The first screen: the trip you had open last, or else the newest one on the go.
+ * The others are a tap away in the drawer. With no trip on the go, a nudge to start one.
+ */
+export function Home() {
+  const { ready, trips, status } = useLocal();
+  const [drawer, setDrawer] = useState(false);
+  const pick = ready ? latestTrip(trips) : undefined;
 
-export function Trips() {
-  const { user } = useSession();
-  const [trips, setTrips] = useState<TripSummary[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const pickId = pick?.id;
+  useLayoutEffect(() => {
+    if (pickId) navigate(`/trips/${pickId}`, { replace: true });
+  }, [pickId]);
 
-  useEffect(() => {
-    api
-      .trips()
-      .then(setTrips)
-      .catch((e: Error) => setError(e.message));
-  }, []);
+  // A new device fetches its trips on the first sync; until then "no trips" would be wrong.
+  const firstSync = status.lastSyncedAt === null && (status.state === 'idle' || status.state === 'syncing');
+  if (!ready || pick || firstSync) {
+    return (
+      <main className="screen">
+        <p className="loading">Opening your trips…</p>
+      </main>
+    );
+  }
 
-  const current = trips?.filter((t) => !t.archived) ?? [];
-  const finished = trips?.filter((t) => t.archived) ?? [];
-
+  const finished = [...trips.values()].some((t) => t.archived);
   return (
     <main className="screen has-dock">
-      <header className="home-head">
-        <h1>Your trips</h1>
-        <Link to="/account" className="avatar-link" aria-label="Your account">
-          <Avatar member={{ id: user!.id, name: user!.name }} />
-        </Link>
-      </header>
-
-      <ErrorNote>{error}</ErrorNote>
-      {trips === null && !error && <p className="loading">Loading your trips…</p>}
-
-      {trips !== null && trips.length === 0 && (
-        <div className="empty">
-          <p className="empty-art" aria-hidden="true">
-            🧳
-          </p>
-          <h2>No trips yet</h2>
-          <p>Start one, add the people coming along, and log expenses as you go.</p>
-        </div>
-      )}
-
-      {current.length > 0 && <ul className="stub-list">{current.map((trip) => <TripStub key={trip.id} trip={trip} />)}</ul>}
-
-      {finished.length > 0 && (
-        <>
-          <h2 className="section-title">Finished</h2>
-          <ul className="stub-list is-finished">{finished.map((trip) => <TripStub key={trip.id} trip={trip} />)}</ul>
-        </>
-      )}
-
+      <AppBar title="Trip Kitty" onMenu={() => setDrawer(true)} />
+      <div className="empty">
+        <Kitty hue="blue" mood="up" shape={1} className="empty-kitty" />
+        <h2>{finished ? 'No trips on the go' : 'No trips yet'}</h2>
+        <p>Start one, add the people coming along, and log expenses as you go.</p>
+        {status.lastSyncedAt === null && status.state === 'offline' && (
+          <p>You’re offline, so trips from your other devices show up once you’re back online.</p>
+        )}
+      </div>
       <div className="dock">
         <Button onClick={() => navigate('/trips/new')}>Start a trip</Button>
       </div>
+      <TripDrawer open={drawer} onClose={() => setDrawer(false)} />
     </main>
   );
 }
@@ -88,6 +61,8 @@ export function NewTrip() {
   const [people, setPeople] = useState<string[]>([]);
   const [person, setPerson] = useState('');
   const { busy, error, run, setError } = useAction();
+  // The trip lists you first, then everyone in the order added, so the kitties here match the ones on the trip.
+  const roster = [{ id: '' }, ...people.map((p) => ({ id: p }))];
 
   function addPerson() {
     const clean = person.trim().replace(/\s+/g, ' ');
@@ -106,11 +81,8 @@ export function NewTrip() {
     // Count a name still sitting in the box, so nobody is lost by forgetting to tap Add.
     const pending = person.trim().replace(/\s+/g, ' ');
     const everyone = pending && !people.includes(pending) ? [...people, pending] : people;
-    const trip = await run(() => api.createTrip({ name, emoji, currency, people: everyone }));
-    if (trip) {
-      putTrip(trip);
-      navigate(`/trips/${trip.id}`, { replace: true });
-    }
+    const tripId = await run(() => changes.createTrip({ name, emoji, currency, people: everyone }));
+    if (tripId) navigate(`/trips/${tripId}`, { replace: true });
   }
 
   return (
@@ -159,12 +131,16 @@ export function NewTrip() {
         <fieldset className="field">
           <legend>Who is coming</legend>
           <ul className="chip-list">
-            <li className="chip is-fixed">{user!.name} (you)</li>
+            <li className="chip is-fixed">
+              <Avatar member={{ id: '', name: user!.name }} members={roster} size="sm" />
+              {user!.name} (you)
+            </li>
             {people.map((p) => (
               <li key={p} className="chip">
+                <Avatar member={{ id: p, name: p }} members={roster} size="sm" />
                 {p}
                 <button type="button" aria-label={`Remove ${p}`} onClick={() => setPeople(people.filter((x) => x !== p))}>
-                  ×
+                  <CloseIcon />
                 </button>
               </li>
             ))}

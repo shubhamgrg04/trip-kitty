@@ -1,58 +1,65 @@
 /* Trip Kitty
-   Marigold and plum, the colours of garlands and night trains.
-   One decorative idea, the ticket with its tear line; everything else stays quiet. */
+   Sand, cream and a hot pink, with heavy tight headlines and pills for everything you tap.
+   The one decorative idea is the kitty: it peeks over cards, and its eyes follow your balance.
+   Every trip gets one colour, and keeps it on its tile, its balance card and its expense form. */
 
 :root {
-  --paper: #fff8ea;
-  --card: #ffffff;
-  --sunk: #f6ecd8;
-  --ink: #2b1a3a;
-  --ink-2: #6f5e7c;
-  --line: #ebdfcb;
-  --marigold: #ffb81f;
-  --marigold-soft: #ffe7a8;
-  --lagoon: #0a7f72;
-  --rose: #c4285a;
-  --rose-soft: #fbe1e8;
+  --paper: #f7f2ea;
+  --raised: #fffcf6;
+  --sand: #ebe3d5;
+  --sand-2: #ddd3c2;
+  --backdrop: #ddd5c8;
+  --ink: #2a2a24;
+  --ink-2: #625e53;
+  --line: #ddd3c2;
+  --plus: #2b6446;
+  --minus: #a93d14;
+  --error-bg: #f8dccb;
+  --error-ink: #8a2f0e;
+  --danger-bg: #a93d14;
+  --on-danger: #fffcf6;
+  --action: var(--hue-pink);
+  --on-action: #2a2a24;
+  /* Focus rings sit on the page, so they use the page's colours even inside a coloured card. */
+  --ring: #2a2a24;
+  --scrim: rgb(42 42 36 / 0.5);
 
-  --action: var(--ink);
-  --on-action: var(--paper);
-  --focus: var(--ink);
+  /* Colours for trips, people and categories. Text on them is dark, except on forest and rust. */
+  --hue-pink: #ff8ac8;
+  --hue-blue: #8fa8bd;
+  --hue-olive: #a2aa55;
+  --hue-orange: #e8823f;
+  --hue-forest: #3d5a4a;
+  --hue-stone: #c3bfb4;
+  --hue-mustard: #e5b84a;
+  --hue-rust: #9c4a26;
+  --kitty-eye: #fffcf6;
+  --kitty-ink: #2a2a24;
 
-  --ticket-bg: #2b1a3a;
-  --ticket-ink: #fff8ea;
-  --ticket-accent: #ffb81f;
-  --ticket-muted: #c9b8d6;
-
-  --display: 'Bricolage Grotesque Variable', 'Figtree Variable', system-ui, sans-serif;
-  --body: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
-
+  --font: 'Figtree Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --gutter: 20px;
-  --dock-height: 92px;
+  --dock-height: 96px;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --paper: #170e1f;
-    --card: #24172f;
-    --sunk: #1f1429;
-    --ink: #f7eef8;
-    --ink-2: #ac9bb8;
-    --line: #3a2a47;
-    --marigold-soft: #4a3510;
-    --lagoon: #45d0bd;
-    --rose: #ff86a8;
-    --rose-soft: #47162a;
-
-    --action: var(--marigold);
-    --on-action: #2b1a3a;
-    --focus: var(--marigold);
-
-    --ticket-bg: #ffb81f;
-    --ticket-ink: #2b1a3a;
-    --ticket-accent: #2b1a3a;
-    --ticket-muted: #5c3d0a;
+    --paper: #22221e;
+    --raised: #2d2d28;
+    --sand: #31312b;
+    --sand-2: #45453d;
+    --backdrop: #171714;
+    --ink: #f6f0e5;
+    --ink-2: #b3ac9c;
+    --line: #3f3f38;
+    --plus: #93d6ab;
+    --minus: #ffa07c;
+    --error-bg: #4a2516;
+    --error-ink: #ffb898;
+    --danger-bg: #ff9c78;
+    --on-danger: #2a2a24;
+    --ring: #ff8ac8;
+    --scrim: rgb(0 0 0 / 0.6);
     color-scheme: dark;
   }
 }
@@ -72,8 +79,9 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font-family: var(--body);
+  font-family: var(--font);
   font-size: 16px;
+  font-weight: 450;
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -109,7 +117,7 @@ a {
 }
 
 :focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 3px solid var(--ring);
   outline-offset: 2px;
 }
 
@@ -140,6 +148,20 @@ a {
   background: var(--paper);
 }
 
+/* On a wide screen the app is a phone-width column on a greige backdrop. */
+@media (min-width: 600px) {
+  html,
+  body {
+    background: var(--backdrop);
+  }
+  .screen,
+  .splash {
+    max-width: 480px;
+    margin: 0 auto;
+    background: var(--paper);
+  }
+}
+
 .stack {
   display: flex;
   flex-direction: column;
@@ -154,18 +176,162 @@ a {
 
 .hint {
   color: var(--ink-2);
-  font-size: 14.5px;
-}
-
-.error-note {
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--rose-soft);
-  color: var(--rose);
-  font-weight: 550;
   font-size: 15px;
 }
 
+.error-note {
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--error-bg);
+  color: var(--error-ink);
+  font-weight: 600;
+  font-size: 15px;
+}
+
+/* Type --------------------------------------------------------------------- */
+
+.brand {
+  flex: none;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 850;
+  font-size: 19px;
+  letter-spacing: -0.03em;
+}
+.brand .kitty {
+  width: 34px;
+  height: 34px;
+}
+
+.display {
+  margin: 20px 0 44px;
+  font-size: clamp(40px, 12.4vw, 54px);
+  font-weight: 850;
+  line-height: 0.96;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+.page-title {
+  font-size: clamp(34px, 10.5vw, 44px);
+  font-weight: 850;
+  line-height: 0.98;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.block {
+  margin-top: 32px;
+}
+.block-title {
+  margin-bottom: 12px;
+  font-size: 21px;
+  font-weight: 850;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.tone-plus {
+  color: var(--plus);
+}
+.tone-minus {
+  color: var(--minus);
+}
+.tone-even {
+  color: var(--ink-2);
+}
+.you-tag {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+/* Colours ------------------------------------------------------------------ */
+/* A coloured surface brings its own text colours, so everything inside it stays readable in both themes. */
+
+.hue-pink {
+  background-color: var(--hue-pink);
+}
+.hue-blue {
+  background-color: var(--hue-blue);
+}
+.hue-olive {
+  background-color: var(--hue-olive);
+}
+.hue-orange {
+  background-color: var(--hue-orange);
+}
+.hue-forest {
+  background-color: var(--hue-forest);
+}
+.hue-stone {
+  background-color: var(--hue-stone);
+}
+.hue-mustard {
+  background-color: var(--hue-mustard);
+}
+.hue-rust {
+  background-color: var(--hue-rust);
+}
+.hue-pink,
+.hue-blue,
+.hue-olive,
+.hue-orange,
+.hue-stone,
+.hue-mustard {
+  --ink: #2a2a24;
+  --ink-2: #2a2a24;
+  --plus: #1f5a3a;
+  --minus: #9a3510;
+  --line: rgb(42 42 36 / 0.22);
+  color: var(--ink);
+}
+.hue-forest,
+.hue-rust {
+  --ink: #fbf6ee;
+  --ink-2: #fbf6ee;
+  --line: rgb(251 246 238 / 0.25);
+  color: var(--ink);
+}
+
+/* Kitties ------------------------------------------------------------------ */
+
+.kitty {
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.avatar-sm {
+  width: 28px;
+  height: 28px;
+}
+.avatar-md {
+  width: 40px;
+  height: 40px;
+}
+.avatar-lg {
+  width: 76px;
+  height: 76px;
+}
+
+/* A kitty peeking over the top edge of the card that follows it. */
+.peek {
+  position: relative;
+  padding-top: 70px;
+}
+.peek > .kitty {
+  position: absolute;
+  top: 0;
+  right: 26px;
+  width: 96px;
+  height: 96px;
+}
+.peek > .card {
+  position: relative;
+}
 /* Buttons ------------------------------------------------------------------ */
 
 .btn {
@@ -174,12 +340,13 @@ a {
   justify-content: center;
   gap: 8px;
   width: 100%;
-  min-height: 52px;
-  padding: 0 20px;
+  min-height: 56px;
+  padding: 0 24px;
   border: 0;
-  border-radius: 16px;
-  font-weight: 650;
-  font-size: 16.5px;
+  border-radius: 999px;
+  font-weight: 750;
+  font-size: 17px;
+  letter-spacing: -0.01em;
   cursor: pointer;
   transition: transform 120ms ease;
 }
@@ -187,7 +354,7 @@ a {
   transform: scale(0.98);
 }
 .btn:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: default;
 }
 .btn[aria-busy='true'] {
@@ -201,39 +368,47 @@ a {
 .btn-secondary {
   background: transparent;
   color: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
 }
 .btn-quiet {
+  min-height: 46px;
   background: transparent;
   color: var(--ink-2);
-  min-height: 44px;
+  font-weight: 650;
 }
 .btn-quiet.is-danger-text {
-  color: var(--rose);
+  color: var(--minus);
 }
 .btn-danger {
-  background: var(--rose);
-  color: var(--paper);
+  background: var(--danger-bg);
+  color: var(--on-danger);
 }
 .btn-small {
-  width: auto;
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: 12px;
-  font-size: 14.5px;
   flex: none;
+  width: auto;
+  min-height: 42px;
+  padding: 0 18px;
+  font-size: 15px;
 }
 
 .icon-btn {
   display: grid;
   place-items: center;
+  flex: none;
   width: 44px;
   height: 44px;
-  margin: 0 -10px;
+  padding: 0;
   border: 0;
   border-radius: 50%;
-  background: transparent;
+  background: var(--sand);
+  color: var(--ink);
   cursor: pointer;
+}
+.icon-btn.is-ink {
+  width: 40px;
+  height: 40px;
+  background: var(--ink);
+  color: var(--paper);
 }
 
 /* The main action sits in the thumb's reach and stays there while you scroll. */
@@ -244,8 +419,19 @@ a {
   z-index: 5;
   width: min(480px, 100%);
   transform: translateX(-50%);
-  padding: 20px var(--gutter) calc(env(safe-area-inset-bottom) + 20px);
-  background: linear-gradient(to bottom, transparent, var(--paper) 30%);
+  padding: 12px var(--gutter) calc(env(safe-area-inset-bottom) + 20px);
+  background: var(--paper);
+}
+/* A short fade above it, so whatever scrolls underneath slips away rather than being cut. */
+.dock::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 16px;
+  background: linear-gradient(to bottom, transparent, var(--paper));
+  pointer-events: none;
 }
 
 /* Fields ------------------------------------------------------------------- */
@@ -253,46 +439,52 @@ a {
 .field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .field > span:first-child,
 .field > legend {
-  font-weight: 650;
+  font-weight: 750;
   font-size: 15px;
 }
 .field > legend {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .field input:not([type='checkbox']),
 .field select,
 .inline-add input {
   width: 100%;
-  min-height: 52px;
-  padding: 0 16px;
-  border: 1.5px solid var(--line);
-  border-radius: 14px;
-  background: var(--card);
-  font-size: 16.5px;
+  min-height: 56px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--sand);
+  font-size: 17px;
+  font-weight: 500;
   appearance: none;
 }
 .field input::placeholder,
 .inline-add input::placeholder {
   color: var(--ink-2);
-  opacity: 0.7;
+  opacity: 0.8;
 }
 .field input:focus-visible,
 .field select:focus-visible,
 .inline-add input:focus-visible {
-  outline-offset: 0;
-  border-color: transparent;
+  outline: none;
+  background-color: var(--sand-2);
 }
 .field select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%236f5e7c' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%232a2a24' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right 14px center;
+  background-position: right 16px center;
   background-size: 20px;
-  padding-right: 44px;
+  padding-right: 48px;
+}
+@media (prefers-color-scheme: dark) {
+  .field select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%23f6f0e5' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
 }
 
 .inline-add {
@@ -301,38 +493,38 @@ a {
   margin-top: 12px;
 }
 .inline-add .btn {
-  width: auto;
   flex: none;
+  width: auto;
 }
 
 .money-input {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding-left: 16px;
-  border: 1.5px solid var(--line);
-  border-radius: 14px;
-  background: var(--card);
-  font-family: var(--display);
-  font-size: 22px;
-  font-weight: 650;
+  gap: 6px;
+  padding-left: 18px;
+  border-radius: 18px;
+  background: var(--sand);
+  font-size: 26px;
+  font-weight: 850;
+  letter-spacing: -0.03em;
 }
 .money-input > span {
   color: var(--ink-2);
 }
 .field .money-input input {
-  border: 0;
   padding-left: 0;
   background: transparent;
-  font-size: 22px;
+  font-size: 26px;
+  font-weight: 850;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
 .money-input:focus-within {
-  outline: 3px solid var(--focus);
-  border-color: transparent;
+  background: var(--sand-2);
 }
 .field .money-input input:focus-visible {
   outline: none;
+  background: transparent;
 }
 
 /* Top bar ------------------------------------------------------------------ */
@@ -342,307 +534,325 @@ a {
   grid-template-columns: 44px 1fr 44px;
   align-items: center;
   min-height: 44px;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 .topbar-title {
   text-align: center;
-  font-size: 16px;
-  font-weight: 650;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.015em;
 }
 .topbar-action {
   justify-self: end;
 }
 
-/* Avatars ------------------------------------------------------------------ */
+/* Badges and stamps -------------------------------------------------------- */
 
-.avatar {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  border-radius: 50%;
-  font-family: var(--display);
-  font-weight: 700;
-  color: #2b1a3a;
-}
-.avatar-md {
-  width: 40px;
-  height: 40px;
-  font-size: 17px;
-}
-.avatar-sm {
-  width: 30px;
-  height: 30px;
-  font-size: 13.5px;
-}
-.hue-marigold { background: #ffc94d; }
-.hue-lagoon { background: #7fd9cb; }
-.hue-rose { background: #f7a3bd; }
-.hue-sky { background: #9ecbf5; }
-.hue-leaf { background: #b5dd86; }
-.hue-grape { background: #cdb0f0; }
-.hue-coral { background: #ffab8a; }
-.hue-slate { background: #c3c7d6; }
-
-/* Ticket ------------------------------------------------------------------- */
-
-.ticket {
-  --notch: 11px;
-  border-radius: 22px;
-  background: var(--ticket-bg);
-  color: var(--ticket-ink);
-}
-.ticket-top {
-  padding: 22px 22px 20px;
-}
-.ticket-bottom {
-  padding: 18px 22px 22px;
-}
-.ticket-tear {
-  position: relative;
-  height: 0;
-  margin: 0 22px;
-  border-top: 2px dashed color-mix(in srgb, var(--ticket-ink) 30%, transparent);
-}
-/* The punched notches are simply the page showing through. */
-.ticket-tear::before,
-.ticket-tear::after {
-  content: '';
-  position: absolute;
-  top: calc(-1px - var(--notch));
-  width: calc(var(--notch) * 2);
-  height: calc(var(--notch) * 2);
-  border-radius: 50%;
-  background: var(--paper);
-}
-.ticket-tear::before {
-  left: calc(-22px - var(--notch));
-}
-.ticket-tear::after {
-  right: calc(-22px - var(--notch));
-}
-
-.ticket-heading {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.ticket-emoji {
+/* A category icon on its colour. */
+.badge {
   display: grid;
   place-items: center;
   flex: none;
-  width: 60px;
-  height: 60px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  border: 2px dashed var(--ticket-accent);
-  font-size: 30px;
-  line-height: 1;
-  transform: rotate(-7deg);
 }
-.ticket-name {
-  font-family: var(--display);
+.badge-sm {
+  width: 32px;
+  height: 32px;
+}
+.badge.is-outline {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+
+/* A trip's emoji, set in a circle. */
+.stamp {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #fffcf6;
   font-size: 26px;
+  line-height: 1;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #fffcf6;
+  color: #2a2a24;
+  font-size: 13.5px;
   font-weight: 700;
-  line-height: 1.12;
-  letter-spacing: -0.015em;
+}
+
+/* Cards -------------------------------------------------------------------- */
+
+.card {
+  padding: 20px 22px 22px;
+  border-radius: 30px;
+}
+.card-title {
+  font-size: 27px;
+  font-weight: 850;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
   overflow-wrap: anywhere;
 }
-.ticket-sub {
-  margin-top: 2px;
-  color: var(--ticket-muted);
-  font-size: 14.5px;
-}
-.ticket-note {
-  color: var(--ticket-muted);
+.card-lead {
+  font-weight: 650;
 }
 
-.ticket-figures {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-.ticket-figures dt {
-  color: var(--ticket-muted);
-  font-size: 13.5px;
-}
-.ticket-figures dd {
-  font-family: var(--display);
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-}
-.ticket-figures div:last-child dd {
-  color: var(--ticket-accent);
-}
+/* Welcome ------------------------------------------------------------------ */
 
+.sample {
+  margin-bottom: 32px;
+}
+.sample-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
 .sample-lines {
-  margin-top: 18px;
   display: grid;
   gap: 8px;
+  margin: 18px 0 24px;
   font-size: 15px;
+  font-weight: 550;
 }
 .sample-lines li {
   display: flex;
   justify-content: space-between;
   gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid var(--line);
 }
 .sample-lines li span:last-child {
+  font-weight: 750;
   font-variant-numeric: tabular-nums;
-  color: var(--ticket-muted);
 }
 
-/* Welcome ------------------------------------------------------------------ */
-
-.wordmark {
-  font-family: var(--display);
-  font-weight: 800;
-  font-size: 19px;
-  letter-spacing: -0.01em;
-  padding: 10px 0 14px;
+.figures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
 }
-.welcome-title {
-  font-family: var(--display);
-  font-size: clamp(34px, 10.5vw, 46px);
-  font-weight: 800;
-  line-height: 1.02;
-  letter-spacing: -0.03em;
-  font-stretch: 88%;
-  margin: 8px 0 28px;
+.figures dt {
+  font-size: 14px;
+  font-weight: 600;
+}
+.figures dd {
+  font-size: 30px;
+  font-weight: 850;
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+/* App bar and drawer ------------------------------------------------------ */
+
+/* A trip's screen starts with nothing but the menu and the trip's name. */
+.appbar {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+}
+.appbar-title {
+  min-width: 0;
+  padding-top: 5px;
+  font-size: clamp(26px, 8vw, 32px);
+  font-weight: 850;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
   text-wrap: balance;
 }
-.welcome-ticket {
-  margin: 0 6px 32px;
-  transform: rotate(-2deg);
+.menu-btn {
+  position: relative;
 }
-.page-title {
-  font-family: var(--display);
-  font-size: 30px;
-  font-weight: 750;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  margin-top: 12px;
+/* Changes are waiting on this phone, or there is no connection. */
+.menu-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--hue-orange);
+  box-shadow: 0 0 0 2px var(--sand);
 }
 
-/* Trip list ---------------------------------------------------------------- */
-
-.home-head {
+.drawer {
+  /* Against the left edge of the app column, which on a wide screen is not the window's. */
+  width: min(340px, 86vw);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 auto 0 max(0px, calc((100vw - 480px) / 2));
+  padding: 0;
+  border: 0;
+  border-radius: 0 30px 30px 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+.drawer::backdrop {
+  background: var(--scrim);
+}
+.drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 100%;
+  padding: calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 18px) calc(env(safe-area-inset-left) + 18px);
+}
+.drawer-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 0 20px;
-}
-.home-head h1 {
-  font-family: var(--display);
-  font-size: 34px;
-  font-weight: 800;
-  letter-spacing: -0.025em;
-  font-stretch: 90%;
-}
-.avatar-link {
-  border-radius: 50%;
-}
-
-.stub-list {
-  display: grid;
   gap: 12px;
 }
-.stub {
-  position: relative;
-  display: grid;
-  grid-template-columns: 76px 1fr;
-  border-radius: 18px;
-  background: var(--card);
-  overflow: hidden;
+.drawer-head h2 {
+  font-size: 30px;
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.04em;
 }
-.stub-emoji {
+.drawer-list {
+  display: grid;
+  gap: 4px;
+}
+.drawer-section {
+  margin: 10px 4px 8px;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 750;
+}
+.drawer-trip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 8px;
+  border-radius: 24px;
+}
+.drawer-trip[aria-current='page'] {
+  background: var(--sand);
+}
+.drawer-stamp {
   display: grid;
   place-items: center;
-  background: var(--marigold-soft);
-  border-right: 2px dashed var(--paper);
-  font-size: 32px;
-}
-/* Notches at both ends of the perforation between the stub and the body. */
-.stub::before,
-.stub::after {
-  content: '';
-  position: absolute;
-  left: 67px;
-  width: 18px;
-  height: 18px;
+  flex: none;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  background: var(--paper);
+  font-size: 22px;
+  line-height: 1;
 }
-.stub::before {
-  top: -9px;
+.drawer-list.is-finished .drawer-stamp {
+  filter: grayscale(0.85);
 }
-.stub::after {
-  bottom: -9px;
-}
-.stub-body {
+.drawer-trip-body {
   display: grid;
-  gap: 2px;
-  padding: 16px 16px 16px 18px;
   min-width: 0;
 }
-.stub-name {
-  font-family: var(--display);
-  font-size: 19px;
+.drawer-trip-name {
+  overflow: hidden;
+  font-size: 16.5px;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drawer-trip-meta {
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+.drawer-foot {
+  display: grid;
+  gap: 12px;
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1.5px solid var(--line);
+}
+.sync-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.sync-line::before {
+  content: '';
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--plus);
+}
+.sync-line.is-waiting::before {
+  background: var(--hue-orange);
+}
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 18px 0 12px;
+  border-radius: 999px;
+  background: var(--sand);
   font-weight: 700;
-  letter-spacing: -0.01em;
+}
+.account-row span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.stub-meta {
+.account-row-hint {
   color: var(--ink-2);
   font-size: 14px;
-}
-.stub-balance {
-  margin-top: 6px;
-  font-weight: 650;
-  font-size: 15px;
-}
-.is-finished .stub-emoji {
-  background: var(--sunk);
-  filter: grayscale(0.6);
+  font-weight: 600;
 }
 
-.tone-plus {
-  color: var(--lagoon);
-}
-.tone-minus {
-  color: var(--rose);
-}
-.tone-even {
-  color: var(--ink-2);
-}
-
-.section-title {
-  margin: 32px 0 12px;
-  font-size: 15px;
-  font-weight: 650;
-  color: var(--ink-2);
+/* A change made on this phone that the server has not got yet. */
+.sync-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--hue-orange);
+  vertical-align: 1px;
 }
 
 .empty {
   display: grid;
   justify-items: center;
   gap: 8px;
-  padding: 56px 12px;
+  padding: 40px 12px 48px;
   text-align: center;
 }
-.empty-art {
-  font-size: 44px;
-  line-height: 1;
+.empty-kitty {
+  width: 92px;
+  height: 92px;
+  margin-bottom: 10px;
 }
 .empty h2 {
-  font-family: var(--display);
-  font-size: 22px;
-  font-weight: 700;
+  font-size: 25px;
+  font-weight: 850;
+  letter-spacing: -0.035em;
 }
-.empty p:not(.empty-art) {
-  color: var(--ink-2);
+.empty p {
   max-width: 30ch;
+  color: var(--ink-2);
 }
 .empty .btn {
   margin-top: 16px;
@@ -657,15 +867,17 @@ a {
 }
 .emoji-option {
   aspect-ratio: 1;
+  padding: 0;
   border: 0;
-  border-radius: 12px;
-  background: transparent;
-  font-size: 22px;
+  border-radius: 50%;
+  background: var(--sand);
+  font-size: 21px;
   line-height: 1;
   cursor: pointer;
 }
 .emoji-option.is-on {
-  background: var(--marigold);
+  background: var(--hue-pink);
+  box-shadow: inset 0 0 0 2.5px #2a2a24;
 }
 
 .chip-list {
@@ -676,26 +888,28 @@ a {
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 38px;
-  padding: 0 6px 0 14px;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 6px 0 9px;
   border-radius: 999px;
-  background: var(--card);
-  font-weight: 550;
+  background: var(--sand);
+  font-weight: 650;
 }
 .chip.is-fixed {
-  padding-right: 14px;
-  background: var(--marigold-soft);
+  padding-right: 18px;
+  background: var(--ink);
+  color: var(--paper);
 }
 .chip button {
-  width: 30px;
-  height: 30px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 0;
   border-radius: 50%;
   background: transparent;
   color: var(--ink-2);
-  font-size: 20px;
-  line-height: 1;
   cursor: pointer;
 }
 
@@ -704,50 +918,67 @@ a {
 .tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  margin: 20px 0 8px;
-  border-bottom: 1.5px solid var(--line);
+  gap: 4px;
+  margin: 18px 0 4px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--sand);
 }
 .tab {
-  min-height: 48px;
-  margin-bottom: -1.5px;
+  min-height: 44px;
   border: 0;
-  border-bottom: 3px solid transparent;
+  border-radius: 999px;
   background: transparent;
   color: var(--ink-2);
-  font-weight: 650;
+  font-weight: 700;
+  font-size: 15.5px;
   cursor: pointer;
 }
 .tab[aria-selected='true'] {
-  color: var(--ink);
-  border-bottom-color: var(--marigold);
+  background: var(--ink);
+  color: var(--paper);
 }
 
-.day-label,
-.block-title {
-  font-size: 14.5px;
-  font-weight: 650;
-  color: var(--ink-2);
+/* Swiping sideways switches tabs. Vertical drags still scroll and pinching still zooms. */
+.screen.is-swipeable {
+  overflow-x: clip;
+  touch-action: pan-y pinch-zoom;
 }
-.day {
-  margin-top: 20px;
+/* A drag that falls short springs back. */
+.tab-panel {
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.block {
-  margin-top: 28px;
-}
-.block-title {
-  margin-bottom: 4px;
+.tab-panel.is-dragging {
+  transition: none;
 }
 
-.rows > li + li {
+/* Lists sit together on one sand panel, with a line between rows. */
+.group {
+  padding: 4px 16px;
+  border-radius: 26px;
+  background: var(--sand);
+}
+.group > li + li {
   border-top: 1.5px solid var(--line);
 }
+
+.day {
+  margin-top: 24px;
+}
+.day-label {
+  margin: 0 4px 10px;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 750;
+}
+
 .row {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   width: 100%;
-  min-height: 64px;
-  padding: 10px 0;
+  min-height: 70px;
+  padding: 12px 0;
   border: 0;
   background: transparent;
   text-align: left;
@@ -756,119 +987,89 @@ a {
 .row.is-static {
   cursor: default;
 }
-.row-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 42px;
-  height: 42px;
-  border-radius: 14px;
-  background: var(--card);
-  font-size: 21px;
-}
-.row-icon.is-payment {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--line);
+.row:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 .row-main {
   display: grid;
   flex: 1;
-  min-width: 0;
   gap: 1px;
+  min-width: 0;
 }
 .row-title {
-  font-weight: 600;
   overflow: hidden;
+  font-weight: 700;
+  font-size: 16.5px;
+  letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.row-title.is-wrap {
+  white-space: normal;
 }
 .row-sub {
   color: var(--ink-2);
   font-size: 14px;
+}
+/* What tapping a row does, when it is not obvious. */
+.row-tag {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.75px var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+/* An amount under a row's title, when it is the point of the row. */
+.row-money {
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
 }
 .row-side {
   flex: none;
   text-align: right;
 }
 .row-amount {
-  font-family: var(--display);
-  font-weight: 700;
+  font-weight: 850;
   font-size: 17px;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 .row-effect {
-  flex: none;
-  font-weight: 650;
+  flex: 0 1 auto;
+  max-width: 55%;
+  text-align: right;
+  font-weight: 750;
   font-size: 14.5px;
   font-variant-numeric: tabular-nums;
 }
-.you-tag {
-  color: var(--ink-2);
-  font-weight: 500;
-}
 
-.all-square {
-  padding: 16px;
-  border-radius: 14px;
-  background: var(--card);
-  color: var(--lagoon);
-  font-weight: 600;
-  margin-top: 8px;
-}
-
-.bars {
+/* The invite link's preview of a trip, on the join screen. */
+.invite-card {
   display: grid;
-  gap: 14px;
-  margin-top: 10px;
+  gap: 4px;
+  margin-bottom: 8px;
 }
-.bars li {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px 12px;
-  align-items: baseline;
+.invite-card .stamp {
+  margin-bottom: 18px;
 }
-.bar-label {
-  font-weight: 600;
+.invite-card .card-title {
+  font-size: 34px;
 }
-.bar-amount {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-.bar-track {
-  grid-column: 1 / -1;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--sunk);
-}
-.bar-fill {
-  display: block;
-  height: 100%;
-  border-radius: 4px;
-  background: var(--marigold);
-}
-
-.invite {
-  display: grid;
-  gap: 16px;
-  margin-top: 20px;
-  padding: 18px;
-  border-radius: 18px;
-  background: var(--marigold-soft);
-}
-.invite h2 {
-  font-family: var(--display);
-  font-size: 19px;
-  font-weight: 700;
-}
-.invite p {
-  margin-top: 2px;
-  font-size: 14.5px;
+.invite-card p:last-child {
+  margin-top: 6px;
 }
 
 .link-box {
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--card);
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--sand);
   font-size: 14px;
   overflow-wrap: anywhere;
   user-select: all;
@@ -877,42 +1078,77 @@ a {
 /* Expense form ------------------------------------------------------------- */
 
 .expense-form {
-  gap: 22px;
+  gap: 24px;
 }
-.amount-field {
+
+/* The amount, big, on the trip's colour. */
+.amount-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 18px 22px 22px;
+  border-radius: 30px;
+  cursor: text;
+}
+.amount-label {
+  font-weight: 700;
+}
+.amount-row {
   display: flex;
   align-items: baseline;
-  gap: 8px;
-  padding: 4px 0 10px;
-  border-bottom: 2px dashed var(--marigold);
-  font-family: var(--display);
+  gap: 4px;
 }
 .amount-symbol {
-  font-size: 30px;
-  font-weight: 650;
-  color: var(--ink-2);
+  font-size: 34px;
+  font-weight: 800;
 }
-.amount-field input {
+.amount-card input {
   width: 100%;
   min-width: 0;
+  padding: 0;
   border: 0;
   background: transparent;
-  font-size: 56px;
-  font-weight: 750;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
+  font-size: clamp(50px, 16vw, 68px);
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.045em;
   font-variant-numeric: tabular-nums;
-  padding: 0;
 }
-.amount-field input::placeholder {
-  color: var(--ink-2);
-  opacity: 0.45;
+.amount-card.is-long input {
+  font-size: clamp(36px, 11vw, 52px);
 }
-.amount-field input:focus-visible {
+.amount-card input::placeholder {
+  color: inherit;
+  opacity: 0.35;
+}
+.amount-card input:focus-visible {
   outline: none;
 }
-.amount-field:focus-within {
-  border-bottom-style: solid;
+
+/* Six categories, three to a row, all the same size: icon over name. */
+.category-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.category-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 70px;
+  padding: 10px 4px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--sand);
+  font-weight: 650;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+.category-option.is-on {
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .choice-row {
@@ -921,70 +1157,83 @@ a {
   gap: 8px;
 }
 .choice {
-  min-height: 42px;
-  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 16px 0 13px;
   border: 0;
   border-radius: 999px;
-  background: var(--card);
-  box-shadow: inset 0 0 0 1.5px var(--line);
-  font-weight: 550;
+  background: var(--sand);
+  font-weight: 650;
+  font-size: 15.5px;
   cursor: pointer;
 }
+.choice.has-avatar {
+  padding-left: 9px;
+}
 .choice.is-on {
-  background: var(--marigold);
-  box-shadow: none;
-  color: #2b1a3a;
-  font-weight: 650;
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .segmented {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  padding: 4px;
-  border-radius: 14px;
-  background: var(--sunk);
+  gap: 2px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--sand);
 }
 .segmented button {
   min-height: 40px;
+  padding: 0;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   background: transparent;
   color: var(--ink-2);
-  font-weight: 600;
+  font-weight: 700;
   font-size: 14.5px;
   cursor: pointer;
 }
 .segmented button.is-on {
-  background: var(--card);
-  color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
 }
 
 .split-rows {
-  margin-top: 8px;
-}
-.split-rows > li + li {
-  border-top: 1.5px solid var(--line);
+  margin-top: 12px;
 }
 .split-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 56px;
+  min-height: 62px;
   cursor: pointer;
 }
 .split-row input[type='checkbox'] {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   margin: 0;
-  accent-color: var(--marigold);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--ink);
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+}
+.split-row input[type='checkbox']:checked {
+  box-shadow: none;
+  background: var(--hue-pink)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5.5 12.5l4.5 4.5 8.5-9.5' fill='none' stroke='%232a2a24' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 17px no-repeat;
 }
 .split-name {
   display: grid;
   flex: 1;
   min-width: 0;
-  font-weight: 550;
+  font-weight: 650;
+  overflow-wrap: anywhere;
 }
 .split-sub {
   color: var(--ink-2);
@@ -993,35 +1242,76 @@ a {
   font-variant-numeric: tabular-nums;
 }
 .split-share {
-  color: var(--ink-2);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
 }
+/* One field per person: the ₹, % or × and the number share a single underline. */
 .split-input {
   display: flex;
-  align-items: center;
-  gap: 6px;
   flex: none;
+  align-items: center;
+  gap: 4px;
+  border-bottom: 1.5px solid color-mix(in srgb, var(--ink) 25%, transparent);
   color: var(--ink-2);
-}
-.field .split-input input {
-  width: 96px;
-  min-height: 42px;
-  padding: 0 12px;
-  border-radius: 12px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.split-status {
-  margin-top: 10px;
-  font-size: 14.5px;
   font-weight: 650;
 }
+.split-input:focus-within {
+  border-bottom-color: var(--ink);
+}
+.field .split-input input {
+  width: 84px;
+  min-height: 40px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: right;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.field .split-input input:focus-visible {
+  outline: none;
+  background: transparent;
+}
+.split-status {
+  margin: 10px 0 0;
+  font-size: 14.5px;
+  font-weight: 700;
+}
 .split-status.is-ok {
-  color: var(--lagoon);
+  color: var(--plus);
 }
 .split-status.is-off {
-  color: var(--rose);
+  color: var(--minus);
+}
+
+/* Account ------------------------------------------------------------------ */
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 4px 0 28px;
+}
+.profile-name {
+  min-width: 0;
+  font-size: 32px;
+  font-weight: 850;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.section {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1.5px solid var(--line);
+}
+.profile + .section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.section .block-title {
+  margin-bottom: 0;
 }
 
 /* Sheets and toasts -------------------------------------------------------- */
@@ -1029,33 +1319,35 @@ a {
 .sheet {
   width: min(480px, 100%);
   max-width: 100%;
-  max-height: 88dvh;
+  max-height: 90dvh;
   margin: auto auto 0;
   padding: 0;
   border: 0;
-  border-radius: 24px 24px 0 0;
+  border-radius: 32px 32px 0 0;
   background: var(--paper);
   color: var(--ink);
 }
 .sheet::backdrop {
-  background: rgb(23 14 31 / 0.55);
+  background: var(--scrim);
 }
 .sheet-body {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 12px var(--gutter) calc(env(safe-area-inset-bottom) + 24px);
+  padding: 22px var(--gutter) calc(env(safe-area-inset-bottom) + 24px);
 }
 .sheet-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 16px;
 }
 .sheet-head h2 {
-  font-family: var(--display);
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  padding-top: 4px;
+  font-size: 28px;
+  font-weight: 850;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
 }
 .sheet-lead {
   color: var(--ink-2);
@@ -1063,7 +1355,7 @@ a {
 .sheet-extra {
   display: grid;
   gap: 12px;
-  padding-top: 16px;
+  padding-top: 18px;
   border-top: 1.5px solid var(--line);
 }
 
@@ -1078,25 +1370,66 @@ a {
   pointer-events: none;
 }
 .toast {
-  padding: 10px 18px;
+  padding: 11px 20px;
   border-radius: 999px;
   background: var(--ink);
   color: var(--paper);
-  font-weight: 600;
+  font-weight: 650;
   font-size: 15px;
 }
 
+/* Motion: a kitty pops up once when its card appears; sheets and toasts answer what you did. */
 @media (prefers-reduced-motion: no-preference) {
+  .peek > .kitty {
+    animation: peek-up 560ms cubic-bezier(0.3, 1.5, 0.5, 1) 120ms both;
+  }
   .sheet[open] {
-    animation: sheet-up 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    animation: sheet-up 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .drawer[open] {
+    animation: drawer-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .tab-panel.enter-next {
+    animation: panel-from-right 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .tab-panel.enter-previous {
+    animation: panel-from-left 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   .toast {
     animation: toast-in 180ms ease-out;
   }
 }
+@keyframes peek-up {
+  from {
+    transform: translateY(45%);
+  }
+}
 @keyframes sheet-up {
   from {
     transform: translateY(40px);
+    opacity: 0;
+  }
+}
+@keyframes panel-from-right {
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+}
+@keyframes panel-from-left {
+  from {
+    transform: translateX(-40px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-panel {
+    transition: none;
+  }
+}
+@keyframes drawer-in {
+  from {
+    transform: translateX(-48px);
     opacity: 0;
   }
 }
@@ -1110,24 +1443,23 @@ a {
 /* Email codes -------------------------------------------------------------- */
 
 .field input.code-input {
-  font-family: var(--display);
-  font-size: 24px;
-  font-weight: 650;
-  letter-spacing: 0.3em;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.35em;
   font-variant-numeric: tabular-nums;
 }
 
 .email-value {
-  font-weight: 650;
+  font-weight: 700;
   color: var(--ink);
   overflow-wrap: anywhere;
 }
 
 /* Local development only: email is not set up, so the code is shown here. */
 .dev-code {
-  padding: 12px 14px;
+  padding: 12px 16px;
   border: 1.5px dashed var(--ink-2);
-  border-radius: 12px;
+  border-radius: 16px;
   font-size: 14.5px;
 }
 .dev-code strong {

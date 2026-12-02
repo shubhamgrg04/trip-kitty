@@ -16,8 +16,11 @@ export default defineConfig({
         description: 'Split trip expenses with the people you travel with.',
         display: 'standalone',
         start_url: '/',
-        theme_color: '#FFB81F',
-        background_color: '#FFF8EA',
+        // On Android, an installed app's three-button navigation bar takes this one colour, and the
+        // manifest has no dark-mode variant. Charcoal sits quietly under both themes; cream would glare
+        // under the dark one. The status bar still follows the page's theme-color tags in index.html.
+        theme_color: '#22221E',
+        background_color: '#F7F2EA',
         icons: [
           { src: 'icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },

@@ -5,7 +5,8 @@ Split trip expenses with the people you travel with. A web app you add to your p
 - Start a trip, add people by name, share one invite link.
 - Log an expense: what it was, who paid, who shared it. Split equally, by exact amounts, by shares or by percent.
 - See who owes whom and the fewest payments that settle everything.
-- All your current and finished trips in one place.
+- Opens on your latest trip; every other trip, current or finished, is in the drawer.
+- Works with no connection. Everything is saved on the phone first and syncs to everyone else's when you're back online.
 
 ## Put it online
 
@@ -38,7 +39,7 @@ If the email details are not set and it cannot ask (say, it is not running in a 
 
 Run `npm run deploy` again whenever you want to put changes live; it updates the app and the tables and keeps all the data.
 
-Everything runs on Cloudflare's free plan: 100,000 API requests a day, and 5 million database rows read and 100,000 written a day. Emails go through Resend's free plan, up to 100 a day.
+Everything runs on Cloudflare's free plan: 100,000 API requests a day, and 5 million database rows read and 100,000 written a day. Emails go through Resend's free plan, up to 100 a day. While the app is open on screen it checks for changes every 20 seconds, about 180 requests an hour, so the free plan covers roughly 500 hours of the app being open each day across everyone.
 
 Then open the address on your phone and add it to your home screen:
 
@@ -61,6 +62,24 @@ Passkeys are tied to the web address. If you plan to move the app to your own do
 
 Anyone with a trip's invite link can see the trip's name and who is on it, and can join it. Share it only with the group.
 
+## Using it offline
+
+Once you have signed in on a phone, the app opens and works there with no connection: your trips are kept on the phone, and adding, editing and deleting expenses, recording payments, starting trips and changing who is on them all work offline. Anything not yet sent shows a small orange dot, and so does the menu button. The drawer says whether everything is synced.
+
+When the phone can reach the server again, it sends what changed and picks up what everyone else changed. It also checks when you open the app, when it comes back to the front, and every 20 seconds while it is on screen.
+
+Some things need a connection: creating an account or signing in, joining a trip from an invite link, the Account page, and the invite link of a trip started offline, which is ready once that trip first syncs.
+
+When two phones change the same thing before either syncs:
+
+- Different expenses never clash. Both phones end up with both.
+- The same expense edited on both: the edit that reaches the server last is kept.
+- An expense edited on one phone and deleted on the other: deleting wins, and the person who edited it is told.
+- A person taken off the trip on one phone while another phone logs an expense for them: they stay on the trip, so no money goes missing.
+- The same name added on both: both people are kept, and the second is shown as "Rahul 2" so you can rename or remove one.
+
+Signing out erases your trips from that phone. If some changes have not synced yet, it says so and asks first.
+
 ## Run it on your computer
 
 Needs Node 22 or newer.
@@ -74,7 +93,7 @@ On your computer no email is sent: the code shows on screen instead, and in the 
 
 ```sh
 npm test             # unit tests for the split and balance maths, and email address checks
-npm run test:e2e     # drives the real app in Chrome with a virtual passkey (start npm run dev first)
+npm run test:e2e     # drives the real app in Chrome with a virtual passkey, offline phones included (start npm run dev first)
 npm run build        # typecheck and production build
 npm run deploy       # log in to Cloudflare, set up the database and deploy
 ```
@@ -83,12 +102,12 @@ npm run deploy       # log in to Cloudflare, set up the database and deploy
 
 | Folder | What is in it |
 |---|---|
-| `src/` | The React app (screens in `src/pages`) |
-| `worker/` | The API, a Hono app on Cloudflare Workers: `auth.ts` for passkeys, email sign-in and sessions, `email.ts` for making, sending and checking email codes, `trips.ts` for trips, people and expenses |
-| `shared/` | Code used by both sides: how an expense is split, how balances and settle-up payments are worked out, money formatting, email address checks |
+| `src/` | The React app (screens in `src/pages`). `data.ts` keeps the trips on the phone and runs the sync |
+| `worker/` | The API, a Hono app on Cloudflare Workers: `auth.ts` for passkeys, email sign-in and sessions, `email.ts` for making, sending and checking email codes, `sync.ts` for applying changes from phones, `trips.ts` for reading trips and invite links |
+| `shared/` | Code used by both sides: the changes phones send and how they are checked (`sync.ts`) and applied (`apply.ts`), how an expense is split, how balances and settle-up payments are worked out, money formatting, email address checks |
 | `migrations/` | Database tables |
 | `e2e/` | The browser test |
 
 Money is stored as whole minor units (paise, cents), so sums never pick up rounding errors. When a split does not divide evenly, the leftover paise go to the people who lost the most to rounding, and the parts always add up to the total.
 
-Not built yet: uploading receipts and documents, more than one currency per trip, and using the app with no connection (it needs to be online to load and save).
+Not built yet: uploading receipts and documents, and more than one currency per trip.
