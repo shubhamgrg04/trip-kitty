@@ -70,8 +70,9 @@ export function CodeEntry<T>({
   const toast = useToast();
   const wait = useCountdown(sent);
 
-  async function check() {
-    const result = await checking.run(() => submit(sent.codeId, code));
+  async function check(value = code) {
+    if (checking.busy) return;
+    const result = await checking.run(() => submit(sent.codeId, value));
     if (result !== undefined) onDone(result);
   }
 
@@ -109,7 +110,12 @@ export function CodeEntry<T>({
         <input
           className="code-input"
           value={code}
-          onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+          onChange={(event) => {
+            const digits = event.target.value.replace(/\D/g, '').slice(0, 6);
+            setCode(digits);
+            // All six digits in, typed or pasted: check straight away, no button to find.
+            if (digits.length === 6 && digits !== code) void check(digits);
+          }}
           inputMode="numeric"
           autoComplete="one-time-code"
           pattern="[0-9]{6}"

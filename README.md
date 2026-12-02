@@ -52,12 +52,12 @@ Passkeys are tied to the web address. If you plan to move the app to your own do
 
 ## How sign-in works
 
-- **Create account:** type your name and email, type in the 6-digit code we email you, then confirm with your phone's screen lock. That saves a passkey for this site. An email address can belong to one account only.
-- **Sign in:** tap "Sign in with passkey" and confirm.
-- **No passkey to hand:** tap "Sign in with an email code", type your email, then the code. The app then offers to save a passkey on that device. A code works once, for 10 minutes, and allows 5 tries. One code goes to an address every 30 seconds, and at most 5 an hour. Asking for a code for an address with no account looks the same as for one that has an account, so the screen does not reveal who uses the app.
-- **Another device:** sign in there with an email code. Passkeys also sync on their own within Apple devices (iCloud Keychain) or within Google devices (Google Password Manager). To put a passkey on the other kind, open Account, create a one-time link, and open it on the other device. It works once, for 15 minutes.
-- **Lost every device:** sign in with an email code on the new one and save a passkey there.
-- **Change your email:** open Account and tap "Change email". The code goes to the new address.
+- **Getting in:** tap "Continue with email", type your email, then the 6-digit code we send (the app checks it as soon as all six digits are in). If an account uses that address, you are in. If not, the app asks your name and makes the account. An email address belongs to one account only. A code works once, for 10 minutes, and allows 5 tries. One code goes to an address every 30 seconds, and at most 5 an hour. A code goes out whether or not the address has an account, so asking for one does not reveal who uses the app.
+- **From an invite link:** pick which person on the trip you are, then do the same email and code. Your account takes that person's name and you join the trip as them, with the expenses already logged for them.
+- **Passkeys:** after signing in with a code, the app offers once to save a passkey on that device, so next time is one tap with Face ID, fingerprint or screen lock ("Sign in with passkey"). You can skip it, and save one later from Account.
+- **Another device:** sign in there with an email code. Passkeys also sync on their own within Apple devices (iCloud Keychain) or within Google devices (Google Password Manager). To put a passkey on the other kind, open Account, tap "Another device", create a one-time link, and open it on the other device. It works once, for 15 minutes.
+- **Lost every device:** sign in with an email code on the new one.
+- **Change your email:** open Account and tap Email. The code goes to the new address.
 - **Accounts made before email was required** are asked for an email address, checked with a code, the next time they open the app.
 
 Anyone with a trip's invite link can see the trip's name and who is on it, and can join it. Share it only with the group.

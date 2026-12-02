@@ -564,6 +564,10 @@ a {
 .badge.is-outline {
   box-shadow: inset 0 0 0 2px var(--ink);
 }
+.badge.is-outline.is-danger {
+  box-shadow: inset 0 0 0 2px var(--minus);
+  color: var(--minus);
+}
 
 /* A trip's emoji, set in a circle. */
 .stamp {
@@ -612,6 +616,10 @@ a {
 
 .sample {
   margin-bottom: 32px;
+}
+/* The question each sign-in step asks, once the welcome pitch has stepped aside. */
+.auth-title {
+  margin: 28px 0 6px;
 }
 .sample-head {
   display: flex;
@@ -1012,6 +1020,19 @@ a {
   color: var(--ink-2);
   font-size: 14px;
 }
+/* A setting's current value, on the right of its row. */
+.row-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* What tapping a row does, when it is not obvious. */
 .row-tag {
   display: inline-flex;
@@ -1282,36 +1303,6 @@ a {
 }
 .split-status.is-off {
   color: var(--minus);
-}
-
-/* Account ------------------------------------------------------------------ */
-
-.profile {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 4px 0 28px;
-}
-.profile-name {
-  min-width: 0;
-  font-size: 32px;
-  font-weight: 850;
-  line-height: 1;
-  letter-spacing: -0.04em;
-  overflow-wrap: anywhere;
-}
-.section {
-  margin-top: 28px;
-  padding-top: 24px;
-  border-top: 1.5px solid var(--line);
-}
-.profile + .section {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-.section .block-title {
-  margin-bottom: 0;
 }
 
 /* Sheets and toasts -------------------------------------------------------- */

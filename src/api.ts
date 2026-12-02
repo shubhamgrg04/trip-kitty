@@ -99,6 +99,11 @@ export const api = {
   rename: (name: string) => request<{ user: User }>('PATCH', '/me', { name }).then((r) => r.user),
 
   sendCode: (email: string, purpose: CodePurpose) => request<SentCode>('POST', '/email-codes', { email, purpose }),
+  /** The code is right: signed in to the account on the address, or a name is needed to make one. */
+  continueWithEmail: (codeId: string, code: string) =>
+    request<{ user?: User; needsName?: boolean }>('POST', '/continue/email', { codeId, code }),
+  /** Make the account for a new address, once its code was typed in right. */
+  finishSignup: (codeId: string, name: string) => request<{ user: User }>('POST', '/continue/name', { codeId, name }).then((r) => r.user),
   signInWithCode: (codeId: string, code: string) => request<{ user: User }>('POST', '/login/email', { codeId, code }).then((r) => r.user),
   changeEmail: (codeId: string, code: string) => request<{ user: User }>('PUT', '/me/email', { codeId, code }).then((r) => r.user),
 

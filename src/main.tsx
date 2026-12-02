@@ -15,6 +15,7 @@ import { Welcome } from './pages/Welcome';
 import { match, navigate, usePath } from './router';
 import { SessionProvider, ToastProvider, cacheUser, readCachedUser, useToast } from './store';
 import { Kitty } from './components/Kitty';
+import { PasskeyOffer } from './components/PasskeyOffer';
 import { Button } from './components/ui';
 
 function Screen({ user }: { user: User | null }) {
@@ -105,6 +106,7 @@ function App() {
       <ToastProvider>
         <RejectedChanges />
         <Screen user={user} />
+        {user?.email && <PasskeyOffer key={user.id} />}
       </ToastProvider>
     </SessionProvider>
   );

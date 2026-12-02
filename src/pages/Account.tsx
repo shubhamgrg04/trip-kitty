@@ -1,46 +1,63 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { EmailChange } from '../components/EmailCode';
+import { DevicesIcon, HomeScreenIcon, KeyIcon, MailIcon, SignOutIcon } from '../components/Icons';
 import { Avatar, Button, ErrorNote, Sheet, TopBar, meAsFirst, shareOrCopy, useAction } from '../components/ui';
 import { eraseLocal, getSnapshot, syncNow } from '../data';
 import { navigate } from '../router';
-import { useLocal, useSession, useToast } from '../store';
+import { useSession, useToast } from '../store';
+
+type Open = 'name' | 'email' | 'device' | 'install' | 'unsynced' | null;
+
+/** One tappable line, like the rows on a trip: what it is, and its value or what it does. */
+function Row({
+  icon,
+  title,
+  sub,
+  value,
+  danger,
+  disabled,
+  onClick,
+}: {
+  icon: ReactNode;
+  title: string;
+  sub?: string;
+  value?: string | null;
+  danger?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <li>
+      <button type="button" className="row" onClick={onClick} disabled={disabled}>
+        {icon}
+        <span className="row-main">
+          <span className={`row-title ${danger ? 'tone-minus' : ''}`}>{title}</span>
+          {sub && <span className="row-sub">{sub}</span>}
+        </span>
+        {value && <span className="row-value">{value}</span>}
+      </button>
+    </li>
+  );
+}
+
+const badge = (icon: ReactNode, danger = false) => (
+  <span className={`badge is-outline ${danger ? 'is-danger' : ''}`} aria-hidden="true">
+    {icon}
+  </span>
+);
 
 export function Account() {
   const { user, setUser } = useSession();
-  const [name, setName] = useState(user!.name);
-  const [link, setLink] = useState<{ url: string; minutes: number } | null>(null);
-  const [changingEmail, setChangingEmail] = useState(false);
-  const saving = useAction();
-  const linking = useAction();
+  const [open, setOpen] = useState<Open>(null);
   const passkey = useAction();
   const signingOut = useAction();
-  const [confirmSignOut, setConfirmSignOut] = useState(false);
-  const { status } = useLocal();
   const toast = useToast();
   const installed = window.matchMedia('(display-mode: standalone)').matches;
-
-  async function save() {
-    const updated = await saving.run(() => api.rename(name));
-    if (updated) {
-      setUser(updated);
-      toast('Name saved');
-    }
-  }
+  const close = () => setOpen(null);
 
   async function savePasskey() {
-    if (await passkey.run(() => api.register({ addToAccount: true }))) toast('Passkey saved on this device');
-  }
-
-  async function createLink() {
-    const created = await linking.run(() => api.createDeviceLink());
-    if (created) setLink(created);
-  }
-
-  async function sendLink() {
-    const result = await shareOrCopy({ title: 'Trip Kitty sign-in link', text: 'Open this on your other device to sign in to Trip Kitty.', url: link!.url });
-    if (result === 'copied') toast('Link copied');
-    if (result === 'failed') toast('Could not copy the link');
+    if (await passkey.run(() => api.register({ addToAccount: true }))) toast('Passkey saved on this phone');
   }
 
   /**
@@ -51,7 +68,7 @@ export function Account() {
     await signingOut.run(async () => {
       await syncNow();
       if (!discardUnsynced && getSnapshot().status.pending > 0) {
-        setConfirmSignOut(true);
+        setOpen('unsynced');
         return;
       }
       await api.signOut();
@@ -61,17 +78,113 @@ export function Account() {
     });
   }
 
+  const unsynced = getSnapshot().status.pending;
+
   return (
     <main className="screen">
-      <TopBar backTo="/" title="Your account" />
+      <TopBar backTo="/" title="Account" />
 
-      <header className="profile">
-        <Avatar member={{ id: user!.id, name: user!.name }} members={meAsFirst(user!.id)} size="lg" mood="happy" />
-        <p className="profile-name">{user!.name}</p>
-      </header>
+      <section className="day">
+        <h2 className="day-label">You</h2>
+        <ul className="rows group">
+          <Row
+            icon={<Avatar member={{ id: user!.id, name: user!.name }} members={meAsFirst(user!.id)} mood="happy" />}
+            title="Name"
+            value={user!.name}
+            onClick={() => setOpen('name')}
+          />
+          <Row icon={badge(<MailIcon />)} title="Email" value={user!.email} onClick={() => setOpen('email')} />
+        </ul>
+      </section>
 
+      <section className="day">
+        <h2 className="day-label">Signing in</h2>
+        <ul className="rows group">
+          <Row
+            icon={badge(<KeyIcon />)}
+            title="Save a passkey"
+            sub="Face ID or fingerprint on this phone"
+            disabled={passkey.busy}
+            onClick={savePasskey}
+          />
+          <Row icon={badge(<DevicesIcon />)} title="Another device" sub="Sign in there with a one-time link" onClick={() => setOpen('device')} />
+        </ul>
+        <ErrorNote>{passkey.error}</ErrorNote>
+      </section>
+
+      <section className="day">
+        <ul className="rows group">
+          {!installed && <Row icon={badge(<HomeScreenIcon />)} title="Add to home screen" onClick={() => setOpen('install')} />}
+          <Row icon={badge(<SignOutIcon />, true)} title="Sign out" danger disabled={signingOut.busy} onClick={() => signOut()} />
+        </ul>
+        <ErrorNote>{signingOut.error}</ErrorNote>
+      </section>
+
+      {open === 'name' && <NameSheet onClose={close} />}
+
+      {open === 'email' && (
+        <Sheet title="Email" onClose={close}>
+          <p className="sheet-lead">Sign-in codes go to {user!.email}. To use another address, type it here and we’ll send a code to check it.</p>
+          <EmailChange
+            hasEmail
+            onSaved={(updated) => {
+              setUser(updated);
+              close();
+              toast('Email saved');
+            }}
+            onCancel={close}
+          />
+        </Sheet>
+      )}
+
+      {open === 'device' && <DeviceLinkSheet onClose={close} />}
+
+      {open === 'install' && (
+        <Sheet title="Add to home screen" onClose={close}>
+          <p className="sheet-lead">
+            On iPhone, open this page in Safari, tap Share, then “Add to Home Screen”. On Android, open the Chrome menu and tap “Add to Home
+            screen” or “Install app”.
+          </p>
+        </Sheet>
+      )}
+
+      {open === 'unsynced' && (
+        <Sheet title="Changes not synced yet" onClose={close}>
+          <p className="sheet-lead">
+            {unsynced === 1 ? 'One change' : `${unsynced} changes`} made on this phone {unsynced === 1 ? 'has' : 'have'} not reached the server.
+            Signing out erases {unsynced === 1 ? 'it' : 'them'} along with your trips on this phone.
+          </p>
+          <ErrorNote>{signingOut.error}</ErrorNote>
+          <Button variant="danger" busy={signingOut.busy} onClick={() => signOut(true)}>
+            Sign out and lose {unsynced === 1 ? 'it' : 'them'}
+          </Button>
+          <Button variant="quiet" onClick={close}>
+            Stay signed in
+          </Button>
+        </Sheet>
+      )}
+    </main>
+  );
+}
+
+function NameSheet({ onClose }: { onClose: () => void }) {
+  const { user, setUser } = useSession();
+  const [name, setName] = useState(user!.name);
+  const { busy, error, run } = useAction();
+  const toast = useToast();
+
+  async function save() {
+    const updated = await run(() => api.rename(name));
+    if (!updated) return;
+    setUser(updated);
+    toast('Name saved');
+    onClose();
+  }
+
+  return (
+    <Sheet title="Your name" onClose={onClose}>
       <form
-        className="stack section"
+        className="stack"
         onSubmit={(event) => {
           event.preventDefault();
           void save();
@@ -79,99 +192,51 @@ export function Account() {
       >
         <label className="field">
           <span>Your name</span>
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required />
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required autoFocus />
         </label>
-        <p className="hint">Used when you start or join a trip. To change how you appear on a trip you are already on, open its People tab.</p>
-        <ErrorNote>{saving.error}</ErrorNote>
-        <Button type="submit" variant="secondary" busy={saving.busy} disabled={name.trim() === '' || name.trim() === user!.name}>
+        <p className="hint">Used when you start or join a trip. To change how you show on one trip, use its People tab.</p>
+        <ErrorNote>{error}</ErrorNote>
+        <Button type="submit" busy={busy} disabled={name.trim() === '' || name.trim() === user!.name}>
           Save name
         </Button>
       </form>
+    </Sheet>
+  );
+}
 
-      <section className="section stack">
-        <h2 className="block-title">Email</h2>
-        {changingEmail ? (
-          <EmailChange
-            hasEmail
-            onSaved={(updated) => {
-              setUser(updated);
-              setChangingEmail(false);
-              toast('Email saved');
-            }}
-            onCancel={() => setChangingEmail(false)}
-          />
-        ) : (
-          <>
-            <p className="email-value">{user!.email}</p>
-            <p className="hint">On a device without your passkey, choose “Sign in with an email code” and we’ll send one here.</p>
-            <Button variant="secondary" onClick={() => setChangingEmail(true)}>
-              Change email
-            </Button>
-          </>
-        )}
-      </section>
+function DeviceLinkSheet({ onClose }: { onClose: () => void }) {
+  const [link, setLink] = useState<{ url: string; minutes: number } | null>(null);
+  const { busy, error, run } = useAction();
+  const toast = useToast();
 
-      <section className="section stack">
-        <h2 className="block-title">Passkey on this device</h2>
-        <p className="hint">Signed in here with an email code? Save a passkey and next time it’s Face ID, fingerprint or your screen lock.</p>
-        <ErrorNote>{passkey.error}</ErrorNote>
-        <Button variant="secondary" busy={passkey.busy} onClick={savePasskey}>
-          Save a passkey on this device
+  async function create() {
+    const created = await run(() => api.createDeviceLink());
+    if (created) setLink(created);
+  }
+
+  async function share() {
+    const result = await shareOrCopy({ title: 'Trip Kitty sign-in link', text: 'Open this on your other device to sign in to Trip Kitty.', url: link!.url });
+    if (result === 'copied') toast('Link copied');
+    if (result === 'failed') toast('Could not copy the link');
+  }
+
+  return (
+    <Sheet title="Another device" onClose={onClose}>
+      <p className="sheet-lead">
+        Any phone or laptop can sign in with an email code. To put a passkey there instead, make a one-time link and open it on that device.
+      </p>
+      <ErrorNote>{error}</ErrorNote>
+      {link ? (
+        <>
+          <p className="link-box">{link.url}</p>
+          <p className="hint">Works once, for the next {link.minutes} minutes. Only open it on a device that is yours.</p>
+          <Button onClick={share}>Share link</Button>
+        </>
+      ) : (
+        <Button busy={busy} onClick={create}>
+          Create one-time link
         </Button>
-      </section>
-
-      <section className="section stack">
-        <h2 className="block-title">Sign in on another device</h2>
-        <p className="hint">
-          Any device can sign in with an email code. Passkeys also sync within Apple or Google devices on their own. To put your passkey on a
-          different kind of device, such as an Android phone alongside an iPhone, make a one-time link here and open it there.
-        </p>
-        <ErrorNote>{linking.error}</ErrorNote>
-        {link ? (
-          <>
-            <p className="link-box">{link.url}</p>
-            <p className="hint">Works once, for the next {link.minutes} minutes. Only open it on a device that is yours.</p>
-            <Button onClick={sendLink}>Share link</Button>
-          </>
-        ) : (
-          <Button variant="secondary" busy={linking.busy} onClick={createLink}>
-            Create one-time link
-          </Button>
-        )}
-      </section>
-
-      {!installed && (
-        <section className="section stack">
-          <h2 className="block-title">Add to your home screen</h2>
-          <p className="hint">
-            On iPhone, open this page in Safari, tap Share, then “Add to Home Screen”. On Android, open the Chrome menu and tap “Add to Home
-            screen” or “Install app”.
-          </p>
-        </section>
       )}
-
-      <section className="section stack">
-        <ErrorNote>{signingOut.error}</ErrorNote>
-        <Button variant="quiet" busy={signingOut.busy} onClick={() => signOut()}>
-          Sign out
-        </Button>
-      </section>
-
-      {confirmSignOut && (
-        <Sheet title="Changes not synced yet" onClose={() => setConfirmSignOut(false)}>
-          <p className="sheet-lead">
-            {status.pending === 1 ? 'One change' : `${status.pending} changes`} made on this phone {status.pending === 1 ? 'has' : 'have'} not reached
-            the server. Signing out erases {status.pending === 1 ? 'it' : 'them'} along with your trips on this phone.
-          </p>
-          <ErrorNote>{signingOut.error}</ErrorNote>
-          <Button variant="danger" busy={signingOut.busy} onClick={() => signOut(true)}>
-            Sign out and lose {status.pending === 1 ? 'it' : 'them'}
-          </Button>
-          <Button variant="quiet" onClick={() => setConfirmSignOut(false)}>
-            Stay signed in
-          </Button>
-        </Sheet>
-      )}
-    </main>
+    </Sheet>
   );
 }

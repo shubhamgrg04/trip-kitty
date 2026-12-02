@@ -41,6 +41,36 @@ export const LinkIcon = () => (
     <path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1.4 1.4M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1.4-1.4" />
   </Icon>
 );
+export const MailIcon = () => (
+  <Icon size={22}>
+    <rect x="3.5" y="5.5" width="17" height="13" rx="2.5" />
+    <path d="M4 7l8 6 8-6" />
+  </Icon>
+);
+export const KeyIcon = () => (
+  <Icon size={22}>
+    <circle cx="8" cy="15" r="4" />
+    <path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2" />
+  </Icon>
+);
+export const DevicesIcon = () => (
+  <Icon size={22}>
+    <rect x="3" y="5" width="12" height="9" rx="1.5" />
+    <path d="M1.5 17h15" />
+    <rect x="16.5" y="9" width="6" height="11" rx="1.5" />
+  </Icon>
+);
+export const HomeScreenIcon = () => (
+  <Icon size={22}>
+    <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+    <path d="M12 8.5v6M9 11.5h6" />
+  </Icon>
+);
+export const SignOutIcon = () => (
+  <Icon size={22}>
+    <path d="M14 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H14M10 12h10M16.5 8.5 20 12l-3.5 3.5" />
+  </Icon>
+);
 export const SettingsIcon = () => (
   <Icon>
     <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
