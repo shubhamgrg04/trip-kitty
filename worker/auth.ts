@@ -10,7 +10,7 @@ import {
 } from '@simplewebauthn/server';
 import { normalizeEmail } from '../shared/email';
 import type { User } from '../shared/types';
-import { CODE_EXPIRED, checkCode, checkSignupCode, claimSignupCode, issueCode, useCode } from './email';
+import { CODE_EXPIRED, checkCode, checkRememberedCode, checkSignupCode, claimRememberedCode, claimSignupCode, issueCode, rememberedCode, useCode } from './email';
 import { type AppEnv, type Ctx, cleanName, fail, fromBase64Url, randomId, readJson, sha256, toBase64Url } from './util';
 
 const RP_NAME = 'Trip Kitty';
@@ -321,6 +321,12 @@ auth.post('/email-codes', async (c) => {
   const body = await readJson(c);
   const email = cleanEmail(body.email);
 
+  if (body.purpose === 'continue') {
+    // Sent whether or not an account uses the address: new people need it to make one.
+    // Who has an account is only told to someone who types the code back.
+    const owner = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: string }>();
+    return c.json(await issueCode(c, { purpose: 'continue', email, userId: owner?.id ?? null, send: true }));
+  }
   if (body.purpose === 'signup') {
     // Sent even when the address already has an account; that is only said once the code is typed back.
     return c.json(await issueCode(c, { purpose: 'signup', email, userId: null, send: true }));
@@ -338,6 +344,54 @@ auth.post('/email-codes', async (c) => {
     return c.json(await issueCode(c, { purpose: 'change', email, userId: user.id, send: true }));
   }
   fail(400, 'The request was not valid.');
+});
+
+// One way in for everyone --------------------------------------------------------
+// Type your email, then the code sent to it. An address with an account is signed
+// straight in; a new one is asked for a name, and that makes the account. A passkey
+// is offered afterwards, as a faster way back in, never required.
+
+async function userByEmail(c: Ctx, email: string) {
+  return c.env.DB.prepare('SELECT id, name, email FROM users WHERE email = ?').bind(email).first<User>();
+}
+
+/** The code is right: sign in, or say a name is needed to make the account. */
+auth.post('/continue/email', async (c) => {
+  const body = await readJson(c);
+  const email = await checkRememberedCode(c, body.codeId, body.code, 'continue');
+  const user = await userByEmail(c, email);
+  if (!user) return c.json({ needsName: true });
+  if (!(await claimRememberedCode(c, body.codeId as string, 'continue'))) fail(400, CODE_EXPIRED);
+  await startSession(c, user.id);
+  return c.json({ user });
+});
+
+/** A new address, proved by the code just checked: make the account with this name. */
+auth.post('/continue/name', async (c) => {
+  const body = await readJson(c);
+  const name = cleanName(body.name, 'your name');
+  const email = await rememberedCode(c, body.codeId, 'continue');
+  if (!email) fail(400, 'That took too long. Go back and ask for a new code.');
+  if (!(await claimRememberedCode(c, body.codeId as string, 'continue'))) fail(400, CODE_EXPIRED);
+
+  // Made in the meantime, say from another tab: the address is proved, so sign in to it.
+  const existing = await userByEmail(c, email);
+  if (existing) {
+    await startSession(c, existing.id);
+    return c.json({ user: existing });
+  }
+  const user: User = { id: randomId(), name, email };
+  try {
+    await c.env.DB.prepare('INSERT INTO users (id, name, email, created_at) VALUES (?, ?, ?, ?)').bind(user.id, name, email, Date.now()).run();
+  } catch (error) {
+    if (!isEmailTaken(error)) throw error;
+    const winner = await userByEmail(c, email);
+    if (!winner) throw error;
+    await startSession(c, winner.id);
+    return c.json({ user: winner });
+  }
+  await startSession(c, user.id);
+  return c.json({ user });
 });
 
 /** Sign in with a code from the email: the backup for when no passkey is to hand. */

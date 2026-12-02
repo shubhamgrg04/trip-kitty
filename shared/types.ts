@@ -24,7 +24,13 @@ export interface User {
 }
 
 /** Why a sign-in code is being emailed. */
-export type CodePurpose = 'signup' | 'login' | 'change';
+export type CodePurpose =
+  /** One way in for everyone: signs in to the account on the address, or makes one. */
+  | 'continue'
+  /** Older app versions, which asked separately for signing up and signing in. */
+  | 'signup'
+  | 'login'
+  | 'change';
 
 /** What the server says after emailing a code. */
 export interface SentCode {

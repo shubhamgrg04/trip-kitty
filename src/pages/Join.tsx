@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { InvitePreview } from '../../shared/types';
+import type { InvitePreview, User } from '../../shared/types';
 import { api } from '../api';
 import { companionHue, hueFor, Kitty } from '../components/Kitty';
 import { Brand, Button, ErrorNote, TopBar, useAction } from '../components/ui';
@@ -14,7 +14,9 @@ export function Join({ token }: { token: string }) {
   const { user, setUser } = useSession();
   const [invite, setInvite] = useState<InvitePreview | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const { busy, error, run } = useAction();
+  /** Who a signed-out visitor said they are, before signing in. Empty: someone new. */
+  const [picked, setPicked] = useState<{ memberId?: string; name?: string } | null>(null);
+  const { busy, error, run, setError } = useAction();
 
   useEffect(() => {
     api
@@ -66,10 +68,37 @@ export function Join({ token }: { token: string }) {
         </section>
       </div>
 
-      {!user && (
+      {/* Signed out: say who you are first, then sign in, and you are on the trip. */}
+      {!user && invite.unclaimed.length > 0 && !picked && (
+        <section className="block stack">
+          <h2 className="block-title">Which one are you?</h2>
+          {invite.unclaimed.map((person) => (
+            <Button key={person.id} variant="secondary" onClick={() => setPicked({ memberId: person.id, name: person.name })}>
+              I’m {person.name}
+            </Button>
+          ))}
+          <Button variant="quiet" onClick={() => setPicked({})}>
+            I’m someone else
+          </Button>
+        </section>
+      )}
+
+      {!user && (invite.unclaimed.length === 0 || picked) && (
         <section className="block">
-          <h2 className="block-title">Sign in to join</h2>
-          <AuthPanel />
+          <h2 className="block-title">{picked?.name ? `Hi ${picked.name}, sign in to join` : 'Sign in to join'}</h2>
+          <AuthPanel
+            emailFirst
+            suggestedName={picked?.name}
+            onDone={async (signedIn: User) => {
+              // Join before the app takes over, so the trip is the first thing it opens.
+              try {
+                await api.join(token, picked?.memberId);
+              } catch (e) {
+                setError((e as Error).message);
+              }
+              setUser(signedIn);
+            }}
+          />
         </section>
       )}
 

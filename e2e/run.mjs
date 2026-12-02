@@ -82,17 +82,33 @@ async function askForCode(page, button = 'Email me a code') {
   throw new Error('The app kept saying to wait for a new code');
 }
 
-/** From the welcome or invite screen: name, email, the code from the email, then the passkey. */
-async function createAccount(page, name, email, { shots } = {}) {
-  await page.getByRole('button', { name: 'Create account' }).click();
-  await page.getByLabel('Your name').fill(name);
+/**
+ * From the welcome or invite screen: an email, the code sent to it (checked as soon as
+ * all six digits are in), a name if the address is new, then the passkey offered once
+ * signed in.
+ */
+async function signInWithEmail(page, email, { name, shots, passkey = true } = {}) {
+  const start = page.getByRole('button', { name: 'Continue with email' });
+  await start.or(page.getByLabel('Your email')).first().waitFor();
+  if (await start.isVisible()) await start.click();
   await page.getByLabel('Your email').fill(email);
-  if (shots) await shot(page, `${shots}-signup`);
+  if (shots) await shot(page, `${shots}-email`);
   await askForCode(page);
+  if (shots) await shot(page, `${shots}-code`);
   await page.getByLabel('Code from the email').fill(await devCode(page));
-  if (shots) await shot(page, `${shots}-signup-code`);
-  await page.getByRole('button', { name: 'Create passkey' }).click();
+  if (name) {
+    await page.getByLabel('Your name').fill(name);
+    if (shots) await shot(page, `${shots}-name`);
+    await page.getByRole('button', { name: 'Create account' }).click();
+  }
+  const offer = page.getByRole('button', { name: 'Save a passkey' });
+  await offer.waitFor();
+  if (shots) await shot(page, `${shots}-passkey`);
+  if (passkey) await offer.click();
+  else await page.getByRole('button', { name: 'Not now' }).click();
+  await offer.waitFor({ state: 'hidden' });
 }
+const createAccount = (page, name, email, options = {}) => signInWithEmail(page, email, { ...options, name });
 
 async function addExpense(page, { amount, what, category, paidBy, split, rows }) {
   await page.getByRole('button', { name: 'Add expense' }).click();
@@ -307,10 +323,12 @@ try {
   await rohan.page.goto(`${BASE}/join/${inviteToken}`);
   await rohan.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
   await shot(rohan.page, '13-invite-dark');
-  await createAccount(rohan.page, 'Rohan S', mail('rohan'));
+  // Signed out: he says who he is first, then signs in, and lands on the trip.
   await rohan.page.getByRole('heading', { name: 'Which one are you?' }).waitFor();
   await rohan.page.getByRole('button', { name: 'I’m Rohan' }).click();
+  await signInWithEmail(rohan.page, mail('rohan'));
   await rohan.page.getByRole('tab', { name: 'Expenses' }).waitFor();
+  check('an invited friend picks who they are, signs in and lands on the trip, without being asked their name', true);
   await rohan.page.getByText('Ferry to the island').waitFor();
   await shot(rohan.page, '14-trip-dark');
   const rohanHeader = await myBalance(rohan.page);
@@ -415,10 +433,12 @@ try {
 
   // --- Sign out and back in with the passkey ----------------------------------
   await asha.page.goto(`${BASE}/account`);
-  await asha.page.getByRole('heading', { name: 'Sign in on another device' }).waitFor();
+  await asha.page.getByRole('heading', { name: 'Account', exact: true }).waitFor();
   await shot(asha.page, '19-account');
+  await asha.page.getByRole('button', { name: /Another device/ }).click();
   await asha.page.getByRole('button', { name: 'Create one-time link' }).click();
   const link = await asha.page.locator('.link-box').innerText();
+  await asha.page.keyboard.press('Escape');
   await asha.page.getByRole('button', { name: 'Sign out' }).click();
   await asha.page.getByRole('button', { name: 'Sign in with passkey' }).click();
   await asha.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
@@ -438,24 +458,25 @@ try {
   // --- Backup sign-in: an email code on a device with no passkey ---------------
   const laptop = await phone();
   await laptop.page.goto(BASE);
-  await laptop.page.getByRole('button', { name: 'Sign in with an email code' }).click();
+  await laptop.page.getByRole('button', { name: 'Continue with email' }).click();
   // Typed in capitals: addresses are matched without regard to case.
   await laptop.page.getByLabel('Your email').fill(mail('asha').toUpperCase());
   await askForCode(laptop.page);
   check('a new code cannot be asked for straight away', await laptop.page.getByRole('button', { name: /Send a new code in/ }).isDisabled());
   const code = await devCode(laptop.page);
+  // Six digits in and it is checked: no button to press.
   await laptop.page.getByLabel('Code from the email').fill(code === '000000' ? '111111' : '000000');
-  await laptop.page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await laptop.page.getByRole('alert').waitFor();
   check('a wrong code is refused and the tries counted', (await text(laptop.page)).includes('That code is not right. 4 tries left.'));
-  await laptop.page.getByLabel('Code from the email').fill(code);
   await shot(laptop.page, '20-email-sign-in');
-  await laptop.page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await laptop.page.getByRole('button', { name: 'Save a passkey here' }).waitFor();
+  await laptop.page.getByLabel('Code from the email').fill(code);
+  await laptop.page.getByRole('button', { name: 'Save a passkey' }).waitFor();
+  check('an address with an account is signed straight in, without being asked a name', (await laptop.page.getByLabel('Your name').count()) === 0);
   await shot(laptop.page, '21-save-passkey');
-  await laptop.page.getByRole('button', { name: 'Save a passkey here' }).click();
+  await laptop.page.getByRole('button', { name: 'Save a passkey' }).click();
+  await laptop.page.getByText('Passkey saved on this phone').waitFor();
   await laptop.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
-  check('sign in with an email code, then save a passkey', true);
+  check('sign in with an email code, then save the passkey offered', true);
 
   // Signing out with a change still on the phone asks first.
   await laptop.context.setOffline(true);
@@ -465,7 +486,7 @@ try {
   await laptop.page.goto(`${BASE}/account`).catch(() => {});
   await laptop.context.setOffline(false);
   await laptop.page.goto(`${BASE}/account`);
-  await laptop.page.getByRole('heading', { name: 'Sign in on another device' }).waitFor();
+  await laptop.page.getByRole('heading', { name: 'Account', exact: true }).waitFor();
   await laptop.page.getByRole('button', { name: 'Sign out' }).click();
   await laptop.page.getByRole('button', { name: 'Sign in with passkey' }).waitFor();
   check('a change made offline survives a reload and syncs before signing out', true);
@@ -511,33 +532,35 @@ try {
 
   // --- Change email -------------------------------------------------------------
   await asha.page.goto(`${BASE}/account`);
-  await asha.page.getByRole('button', { name: 'Change email' }).click();
+  await asha.page.getByRole('button', { name: /^Email/ }).click();
   await asha.page.getByLabel('New email').fill(mail('asha.new'));
   await askForCode(asha.page);
   await asha.page.getByLabel('Code from the email').fill(await devCode(asha.page));
-  await asha.page.getByRole('button', { name: 'Save email' }).click();
-  await asha.page.getByRole('button', { name: 'Change email' }).waitFor();
+  await asha.page.getByText('Email saved').waitFor();
   check('change email with a code sent to the new address', (await text(asha.page)).includes(mail('asha.new')));
   await shot(asha.page, '24-account-email');
 
   // --- Someone else at the front door --------------------------------------------
   const visitor = await phone();
   await visitor.page.goto(BASE);
-  await visitor.page.getByRole('button', { name: 'Sign in with an email code' }).click();
+  await visitor.page.getByRole('button', { name: 'Continue with email' }).click();
   await visitor.page.getByLabel('Your email').fill(mail('nobody'));
   await askForCode(visitor.page);
-  check('an email with no account gets the same code screen', (await text(visitor.page)).includes(`If an account uses ${mail('nobody')}`));
-  check('but no code is made for it', (await visitor.page.locator('.dev-code').count()) === 0);
-  await visitor.page.getByLabel('Code from the email').fill('123456');
-  await visitor.page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  // The same words whether or not the address has an account, so asking for a code reveals nothing.
+  check('a new address gets the same code screen as one with an account', (await text(visitor.page)).includes(`We sent a 6-digit code to ${mail('nobody')}`));
+  const right = await devCode(visitor.page);
+  await visitor.page.getByLabel('Code from the email').fill(right === '123456' ? '654321' : '123456');
   await visitor.page.getByRole('alert').waitFor();
-  check('and no code signs in with it', (await text(visitor.page)).includes('not right'));
+  check('and a wrong code does not get in', (await text(visitor.page)).includes('not right'));
 
+  // The address of an existing account: once its code is right, that account is signed in. No second one is made.
   await visitor.page.getByRole('button', { name: 'Use a different email' }).click();
-  await visitor.page.getByRole('button', { name: 'Back' }).click();
-  await createAccount(visitor.page, 'Copycat', mail('rohan'));
-  await visitor.page.getByRole('alert').filter({ hasText: 'already have an account' }).waitFor();
-  check('an email already on an account cannot sign up again', true);
+  await visitor.page.getByLabel('Your email').fill(mail('rohan'));
+  await askForCode(visitor.page);
+  await visitor.page.getByLabel('Code from the email').fill(await devCode(visitor.page));
+  await visitor.page.getByRole('button', { name: 'Not now' }).click();
+  await visitor.page.getByRole('heading', { name: /No trips/ }).waitFor();
+  check('an address already on an account signs in to it rather than making a second one', (await visitor.page.getByLabel('Your name').count()) === 0);
   await visitor.context.close();
 } catch (error) {
   check(`ran to the end (${error.message.split('\n')[0]})`, false);
