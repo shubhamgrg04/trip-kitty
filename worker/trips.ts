@@ -35,7 +35,13 @@ async function activeMembers(db: D1Database, tripId: string): Promise<MemberRow[
 export async function loadTrip(db: D1Database, tripId: string, myMemberId: string): Promise<TripDetail> {
   const [trip, members, expenses, shares] = await db.batch([
     db.prepare('SELECT id, name, emoji, currency, invite_token, archived_at, created_at, version FROM trips WHERE id = ?').bind(tripId),
-    db.prepare('SELECT id, name, user_id, removed_at FROM trip_members WHERE trip_id = ? ORDER BY created_at, id').bind(tripId),
+    // Each person's UPI ID comes from the account that joined as them, and is shared only while they are on the trip.
+    db
+      .prepare(
+        `SELECT m.id, m.name, m.user_id, m.removed_at, CASE WHEN m.removed_at IS NULL THEN u.upi_id END AS upi_id
+         FROM trip_members m LEFT JOIN users u ON u.id = m.user_id WHERE m.trip_id = ? ORDER BY m.created_at, m.id`,
+      )
+      .bind(tripId),
     db
       .prepare(
         `SELECT id, kind, description, amount_minor, paid_by, split_type, category, spent_on, created_by, created_at
@@ -77,8 +83,8 @@ export async function loadTrip(db: D1Database, tripId: string, myMemberId: strin
     createdAt: t.created_at,
     inviteToken: t.invite_token,
     myMemberId,
-    members: (members.results as MemberRow[]).map(
-      (m): Member => ({ id: m.id, name: m.name, joined: m.user_id !== null, removed: m.removed_at !== null }),
+    members: (members.results as (MemberRow & { upi_id: string | null })[]).map(
+      (m): Member => ({ id: m.id, name: m.name, joined: m.user_id !== null, removed: m.removed_at !== null, upiId: m.upi_id }),
     ),
     expenses: (expenses.results as Record<string, never>[]).map((e) => ({
       id: e.id,

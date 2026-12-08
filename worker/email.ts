@@ -145,44 +145,57 @@ export async function useCode(c: Ctx, id: string): Promise<boolean> {
 }
 
 /**
- * Sign-up checks the code before the passkey is made, and the passkey prompt can be
- * dismissed and tried again. So a right code is remembered (verified_at) until the
- * account is made, and later tries with the same codeId skip the check. Returns the
- * proved address.
+ * Making an account takes a step after the code (a name, or a passkey in older app
+ * versions), which can be abandoned and tried again. So a right code is remembered
+ * (verified_at) until the account is made, and later tries with the same codeId skip
+ * the check. Returns the proved address.
  */
-export async function checkSignupCode(c: Ctx, codeId: unknown, typed: unknown): Promise<string> {
+export async function checkRememberedCode(c: Ctx, codeId: unknown, typed: unknown, purpose: 'signup' | 'continue'): Promise<string> {
   if (typeof codeId !== 'string') fail(400, 'The request was not valid.');
+  const remembered = await rememberedCode(c, codeId, purpose);
+  if (remembered) return remembered;
+
   const db = c.env.DB;
   const now = Date.now();
-  const verified = await db
-    .prepare(
-      `SELECT email FROM email_codes
-       WHERE id = ? AND purpose = 'signup' AND verified_at IS NOT NULL AND used_at IS NULL AND expires_at > ?`,
-    )
-    .bind(codeId, now)
-    .first<{ email: string }>();
-  if (verified) return verified.email;
-
-  const code = await checkCode(c, codeId, typed, 'signup');
+  const code = await checkCode(c, codeId, typed, purpose);
   await db.prepare('UPDATE email_codes SET verified_at = ?, expires_at = ? WHERE id = ?').bind(now, now + SIGNUP_FINISH_MS, code.id).run();
   return code.email;
 }
 
-/** Use up a checked sign-up code as the account is made. False when it ran out or was already used. */
-export async function claimSignupCode(c: Ctx, codeId: string): Promise<boolean> {
+/** The address of a code that was typed in right and is not used up yet, or null. */
+export async function rememberedCode(c: Ctx, codeId: unknown, purpose: 'signup' | 'continue'): Promise<string | null> {
+  if (typeof codeId !== 'string') return null;
+  const row = await c.env.DB.prepare(
+    `SELECT email FROM email_codes
+     WHERE id = ? AND purpose = ? AND verified_at IS NOT NULL AND used_at IS NULL AND expires_at > ?`,
+  )
+    .bind(codeId, purpose, Date.now())
+    .first<{ email: string }>();
+  return row?.email ?? null;
+}
+
+/** Use up a remembered code. False when it ran out or another request used it first. */
+export async function claimRememberedCode(c: Ctx, codeId: string, purpose: 'signup' | 'continue'): Promise<boolean> {
   const now = Date.now();
   const done = await c.env.DB.prepare(
     `UPDATE email_codes SET used_at = ?
-     WHERE id = ? AND purpose = 'signup' AND verified_at IS NOT NULL AND used_at IS NULL AND expires_at > ?`,
+     WHERE id = ? AND purpose = ? AND verified_at IS NOT NULL AND used_at IS NULL AND expires_at > ?`,
   )
-    .bind(now, codeId, now)
+    .bind(now, codeId, purpose, now)
     .run();
   return done.meta.changes === 1;
 }
 
+export const checkSignupCode = (c: Ctx, codeId: unknown, typed: unknown) => checkRememberedCode(c, codeId, typed, 'signup');
+export const claimSignupCode = (c: Ctx, codeId: string) => claimRememberedCode(c, codeId, 'signup');
+
 // Sending ------------------------------------------------------------------------
 
 const WHY: Record<CodePurpose, { use: string; ignore: string }> = {
+  continue: {
+    use: 'Enter it in Trip Kitty to continue.',
+    ignore: 'If you did not ask for this, you can ignore this email. Nobody can use your address in Trip Kitty without this code.',
+  },
   signup: {
     use: 'Enter it in Trip Kitty to finish making your account.',
     ignore: 'If you did not try to make a Trip Kitty account, someone may have typed your address by mistake. You can ignore this email.',
