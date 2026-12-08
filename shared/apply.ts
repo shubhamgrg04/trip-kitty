@@ -70,8 +70,8 @@ export function applyMutation(trips: Trips, m: Mutation, me: Pick<{ name: string
         inviteToken: null,
         myMemberId: a.myMemberId,
         members: [
-          { id: a.myMemberId, name: me.name, joined: true, removed: false },
-          ...people.map((p) => ({ id: p.id, name: p.name, joined: false, removed: false })),
+          { id: a.myMemberId, name: me.name, joined: true, removed: false, upiId: null },
+          ...people.map((p) => ({ id: p.id, name: p.name, joined: false, removed: false, upiId: null })),
         ],
         expenses: [],
         version: 0,
@@ -92,7 +92,7 @@ export function applyMutation(trips: Trips, m: Mutation, me: Pick<{ name: string
       if (trip.members.some((x) => x.id === m.args.memberId)) return;
       if (trip.members.filter((x) => !x.removed).length >= 50) throw new MutationError('A trip can have up to 50 people.');
       const name = uniqueName(cleanName(m.args.name, 'a name'), activeNames(trip));
-      trip.members.push({ id: m.args.memberId, name, joined: false, removed: false });
+      trip.members.push({ id: m.args.memberId, name, joined: false, removed: false, upiId: null });
       return;
     }
 
@@ -119,7 +119,7 @@ export function applyMutation(trips: Trips, m: Mutation, me: Pick<{ name: string
     case 'unlinkMember': {
       const trip = tripIn(trips, m.args.tripId);
       if (m.args.memberId === trip.myMemberId) throw new MutationError('You cannot unlink yourself.');
-      memberIn(trip, m.args.memberId).joined = false;
+      Object.assign(memberIn(trip, m.args.memberId), { joined: false, upiId: null });
       return;
     }
 

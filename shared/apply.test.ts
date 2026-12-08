@@ -34,9 +34,9 @@ function serverTrip(overrides: Partial<TripDetail> = {}): TripDetail {
     inviteToken: 'invite',
     myMemberId: ASHA,
     members: [
-      { id: ASHA, name: 'Asha', joined: true, removed: false },
-      { id: ROHAN, name: 'Rohan', joined: false, removed: false },
-      { id: MEERA, name: 'Meera', joined: false, removed: false },
+      { id: ASHA, name: 'Asha', joined: true, removed: false, upiId: null },
+      { id: ROHAN, name: 'Rohan', joined: false, removed: false, upiId: null },
+      { id: MEERA, name: 'Meera', joined: false, removed: false, upiId: null },
     ],
     expenses: [],
     version: 3,

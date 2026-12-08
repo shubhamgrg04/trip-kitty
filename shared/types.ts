@@ -21,10 +21,18 @@ export interface User {
   name: string;
   /** Lower-case. Null only for accounts made before email was required; the app asks them for one. */
   email: string | null;
+  /** Optional, so people on the same trips can pay this person back from a UPI app. Lower-case. */
+  upiId: string | null;
 }
 
 /** Why a sign-in code is being emailed. */
-export type CodePurpose = 'signup' | 'login' | 'change';
+export type CodePurpose =
+  /** One way in for everyone: signs in to the account on the address, or makes one. */
+  | 'continue'
+  /** Older app versions, which asked separately for signing up and signing in. */
+  | 'signup'
+  | 'login'
+  | 'change';
 
 /** What the server says after emailing a code. */
 export interface SentCode {
@@ -52,6 +60,12 @@ export interface Member {
    * everyone keeps their colour; screens show only the others.
    */
   removed: boolean;
+  /**
+   * The UPI ID on the account of whoever joined as this person, if they added one.
+   * Null for people who have not joined. Missing on trips saved by app versions from
+   * before UPI, until the trip next changes, so read it as "if set".
+   */
+  upiId: string | null;
 }
 
 export interface Share {

@@ -10,7 +10,8 @@ import {
 } from '@simplewebauthn/server';
 import { normalizeEmail } from '../shared/email';
 import type { User } from '../shared/types';
-import { CODE_EXPIRED, checkCode, checkSignupCode, claimSignupCode, issueCode, useCode } from './email';
+import { UPI_ID_HINT, normalizeUpiId } from '../shared/upi';
+import { CODE_EXPIRED, checkCode, checkRememberedCode, checkSignupCode, claimRememberedCode, claimSignupCode, issueCode, rememberedCode, useCode } from './email';
 import { type AppEnv, type Ctx, cleanName, fail, fromBase64Url, randomId, readJson, sha256, toBase64Url } from './util';
 
 const RP_NAME = 'Trip Kitty';
@@ -56,7 +57,7 @@ export async function currentUser(c: Ctx): Promise<User | null> {
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) return null;
   return c.env.DB.prepare(
-    `SELECT u.id, u.name, u.email FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.name, u.email, u.upi_id AS upiId FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`,
   )
     .bind(await sha256(token), Date.now())
@@ -70,11 +71,28 @@ export const requireUser = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
+async function userById(c: Ctx, id: string): Promise<User> {
+  const user = await c.env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`).bind(id).first<User>();
+  if (!user) fail(401, 'Sign in to continue.');
+  return user;
+}
+
+/** A UPI ID to save, or null to remove it. */
+function cleanUpiId(value: unknown): string | null {
+  if (value === null || (typeof value === 'string' && value.trim() === '')) return null;
+  const upiId = normalizeUpiId(value);
+  if (!upiId) fail(400, `That UPI ID does not look right. ${UPI_ID_HINT}`);
+  return upiId;
+}
+
 function cleanEmail(value: unknown): string {
   const email = normalizeEmail(value);
   if (!email) fail(400, typeof value === 'string' && value.trim() ? 'That email address does not look right.' : 'Enter your email address.');
   return email;
 }
+
+/** The columns of `users` that make a User. */
+const USER_COLUMNS = 'id, name, email, upi_id AS upiId';
 
 const EMAIL_TAKEN = 'You already have an account with this email. Go back and choose “Sign in with an email code”.';
 const isEmailTaken = (error: unknown) => /UNIQUE constraint failed: users\.email/.test(String(error));
@@ -108,7 +126,7 @@ async function takeChallenge(c: Ctx, id: unknown, kind: 'register' | 'login') {
 async function findDeviceLink(c: Ctx, token: unknown) {
   if (typeof token !== 'string') fail(400, 'The request was not valid.');
   const row = await c.env.DB.prepare(
-    `SELECT l.token_hash, u.id, u.name, u.email FROM device_links l JOIN users u ON u.id = l.user_id
+    `SELECT l.token_hash, u.id, u.name, u.email, u.upi_id AS upiId FROM device_links l JOIN users u ON u.id = l.user_id
      WHERE l.token_hash = ? AND l.used_at IS NULL AND l.expires_at > ?`,
   )
     .bind(await sha256(token), Date.now())
@@ -247,7 +265,8 @@ auth.post('/register/verify', async (c) => {
     throw error;
   }
   if (via.kind !== 'signed-in') await startSession(c, pending.userId);
-  return c.json({ user: { id: pending.userId, name: pending.name, email: pending.email } satisfies User });
+  // Read back rather than built from `pending`: an existing account may have changed since the passkey was asked for.
+  return c.json({ user: await userById(c, pending.userId) });
 });
 
 auth.post('/login/options', async (c) => {
@@ -270,7 +289,7 @@ auth.post('/login/verify', async (c) => {
   const row =
     typeof response?.id === 'string'
       ? await c.env.DB.prepare(
-          `SELECT c.id, c.public_key, c.counter, c.transports, u.id AS user_id, u.name, u.email
+          `SELECT c.id, c.public_key, c.counter, c.transports, u.id AS user_id, u.name, u.email, u.upi_id
            FROM credentials c JOIN users u ON u.id = c.user_id WHERE c.id = ?`,
         )
           .bind(response.id)
@@ -282,6 +301,7 @@ auth.post('/login/verify', async (c) => {
             user_id: string;
             name: string;
             email: string | null;
+            upi_id: string | null;
           }>()
       : null;
   if (!row) fail(404, 'No account matches that passkey. Sign in with an email code instead, or create an account.');
@@ -310,7 +330,7 @@ auth.post('/login/verify', async (c) => {
     .bind(verification.authenticationInfo.newCounter, Date.now(), row.id)
     .run();
   await startSession(c, row.user_id);
-  return c.json({ user: { id: row.user_id, name: row.name, email: row.email } satisfies User });
+  return c.json({ user: { id: row.user_id, name: row.name, email: row.email, upiId: row.upi_id } satisfies User });
 });
 
 /**
@@ -321,6 +341,12 @@ auth.post('/email-codes', async (c) => {
   const body = await readJson(c);
   const email = cleanEmail(body.email);
 
+  if (body.purpose === 'continue') {
+    // Sent whether or not an account uses the address: new people need it to make one.
+    // Who has an account is only told to someone who types the code back.
+    const owner = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: string }>();
+    return c.json(await issueCode(c, { purpose: 'continue', email, userId: owner?.id ?? null, send: true }));
+  }
   if (body.purpose === 'signup') {
     // Sent even when the address already has an account; that is only said once the code is typed back.
     return c.json(await issueCode(c, { purpose: 'signup', email, userId: null, send: true }));
@@ -340,13 +366,61 @@ auth.post('/email-codes', async (c) => {
   fail(400, 'The request was not valid.');
 });
 
+// One way in for everyone --------------------------------------------------------
+// Type your email, then the code sent to it. An address with an account is signed
+// straight in; a new one is asked for a name, and that makes the account. A passkey
+// is offered afterwards, as a faster way back in, never required.
+
+async function userByEmail(c: Ctx, email: string) {
+  return c.env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE email = ?`).bind(email).first<User>();
+}
+
+/** The code is right: sign in, or say a name is needed to make the account. */
+auth.post('/continue/email', async (c) => {
+  const body = await readJson(c);
+  const email = await checkRememberedCode(c, body.codeId, body.code, 'continue');
+  const user = await userByEmail(c, email);
+  if (!user) return c.json({ needsName: true });
+  if (!(await claimRememberedCode(c, body.codeId as string, 'continue'))) fail(400, CODE_EXPIRED);
+  await startSession(c, user.id);
+  return c.json({ user });
+});
+
+/** A new address, proved by the code just checked: make the account with this name. */
+auth.post('/continue/name', async (c) => {
+  const body = await readJson(c);
+  const name = cleanName(body.name, 'your name');
+  const email = await rememberedCode(c, body.codeId, 'continue');
+  if (!email) fail(400, 'That took too long. Go back and ask for a new code.');
+  if (!(await claimRememberedCode(c, body.codeId as string, 'continue'))) fail(400, CODE_EXPIRED);
+
+  // Made in the meantime, say from another tab: the address is proved, so sign in to it.
+  const existing = await userByEmail(c, email);
+  if (existing) {
+    await startSession(c, existing.id);
+    return c.json({ user: existing });
+  }
+  const user: User = { id: randomId(), name, email, upiId: null };
+  try {
+    await c.env.DB.prepare('INSERT INTO users (id, name, email, created_at) VALUES (?, ?, ?, ?)').bind(user.id, name, email, Date.now()).run();
+  } catch (error) {
+    if (!isEmailTaken(error)) throw error;
+    const winner = await userByEmail(c, email);
+    if (!winner) throw error;
+    await startSession(c, winner.id);
+    return c.json({ user: winner });
+  }
+  await startSession(c, user.id);
+  return c.json({ user });
+});
+
 /** Sign in with a code from the email: the backup for when no passkey is to hand. */
 auth.post('/login/email', async (c) => {
   const body = await readJson(c);
   const code = await checkCode(c, body.codeId, body.code, 'login');
   // The account must still use this address: it could have changed since the code was sent.
   const user = code.user_id
-    ? await c.env.DB.prepare('SELECT id, name, email FROM users WHERE id = ? AND email = ?').bind(code.user_id, code.email).first<User>()
+    ? await c.env.DB.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ? AND email = ?`).bind(code.user_id, code.email).first<User>()
     : null;
   if (!user || !(await useCode(c, code.id))) fail(400, CODE_EXPIRED);
   await startSession(c, user.id);
@@ -360,11 +434,24 @@ auth.post('/logout', async (c) => {
   return c.json({ ok: true });
 });
 
+/** Change your name, your UPI ID, or both. Send only what changes; a UPI ID of null or "" removes it. */
 auth.patch('/me', requireUser, async (c) => {
   const body = await readJson(c);
-  const name = cleanName(body.name, 'your name');
-  await c.env.DB.prepare('UPDATE users SET name = ? WHERE id = ?').bind(name, c.var.user.id).run();
-  return c.json({ user: { ...c.var.user, name } satisfies User });
+  const me = c.var.user;
+  const name = 'name' in body ? cleanName(body.name, 'your name') : me.name;
+  const upiId = 'upiId' in body ? cleanUpiId(body.upiId) : me.upiId;
+  const db = c.env.DB;
+  const statements = [db.prepare('UPDATE users SET name = ?, upi_id = ? WHERE id = ?').bind(name, upiId, me.id)];
+  if (upiId !== me.upiId) {
+    // Trips carry each person's UPI ID, so everyone else's phone fetches them again on its next sync.
+    statements.push(
+      db
+        .prepare('UPDATE trips SET version = version + 1 WHERE id IN (SELECT trip_id FROM trip_members WHERE user_id = ? AND removed_at IS NULL)')
+        .bind(me.id),
+    );
+  }
+  await db.batch(statements);
+  return c.json({ user: { ...me, name, upiId } satisfies User });
 });
 
 /** Add or change the signed-in account's email, once the code sent to it is typed back. */
