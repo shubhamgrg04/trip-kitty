@@ -971,6 +971,20 @@ a {
   font-size: 15px;
   font-weight: 750;
 }
+/* A day's date on the left, what was spent that day on the right. */
+.day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.day-total {
+  font-variant-numeric: tabular-nums;
+}
+/* Days listed inside a sheet: the sheet's own gap already spaces the first one. */
+.sheet-days > .day:first-child {
+  margin-top: 0;
+}
 
 .row {
   display: flex;

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { computeBalances, simplifyDebts, spendByCategory, totalSpent, type Transfer } from '../../shared/balance';
 import { currencySymbol, formatMoney, parseAmount, toInputString } from '../../shared/money';
-import { CATEGORIES, TRIP_EMOJI, type Expense, type Member, type TripDetail } from '../../shared/types';
+import { CATEGORIES, TRIP_EMOJI, type CategoryId, type Expense, type Member, type TripDetail } from '../../shared/types';
 import { AppBar, TripDrawer } from '../components/Drawer';
 import { CategoryBadge, LinkIcon, PaymentIcon, SettingsIcon } from '../components/Icons';
 import { Kitty, type Mood } from '../components/Kitty';
@@ -150,6 +150,33 @@ export function Trip({ id }: { id: string }) {
 
 // Expenses -----------------------------------------------------------------------
 
+/** Expenses in runs of the same day, keeping their order (newest day first, as the trip has them). */
+function byDay(expenses: Expense[]): { date: string; items: Expense[] }[] {
+  const days: { date: string; items: Expense[] }[] = [];
+  for (const expense of expenses) {
+    const last = days[days.length - 1];
+    if (last?.date === expense.spentOn) last.items.push(expense);
+    else days.push({ date: expense.spentOn, items: [expense] });
+  }
+  return days;
+}
+
+/** A day's heading, with what was spent that day on the right. Settle-up payments are not spending, so they do not count. */
+function DayHeading({ date, items, currency }: { date: string; items: Expense[]; currency: string }) {
+  const spent = totalSpent(items);
+  return (
+    <h2 className="day-label day-head">
+      <span>{dateLabel(date)}</span>
+      {spent > 0 && (
+        <span className="day-total">
+          <span className="visually-hidden">, spent </span>
+          {formatMoney(spent, currency)}
+        </span>
+      )}
+    </h2>
+  );
+}
+
 /** What an expense did to the signed-in person's balance. */
 function myEffect(expense: Expense, me: string, currency: string): { text: string; tone: 'plus' | 'minus' | 'even' } {
   const share = expense.shares.find((s) => s.memberId === me)?.amountMinor ?? 0;
@@ -184,12 +211,7 @@ function ExpensesTab({ trip, nameOf }: { trip: TripDetail; nameOf: (id: string) 
     );
   }
 
-  const days: { date: string; items: Expense[] }[] = [];
-  for (const expense of trip.expenses) {
-    const last = days[days.length - 1];
-    if (last?.date === expense.spentOn) last.items.push(expense);
-    else days.push({ date: expense.spentOn, items: [expense] });
-  }
+  const days = byDay(trip.expenses);
 
   async function deletePayment() {
     if ((await run(() => changes.deleteExpense(trip.id, payment!.id).then(() => true))) !== true) return;
@@ -201,7 +223,7 @@ function ExpensesTab({ trip, nameOf }: { trip: TripDetail; nameOf: (id: string) 
     <>
       {days.map((day) => (
         <section key={day.date} className="day">
-          <h2 className="day-label">{dateLabel(day.date)}</h2>
+          <DayHeading date={day.date} items={day.items} currency={trip.currency} />
           <ul className="rows group">
             {day.items.map((expense) => {
               if (expense.kind === 'settlement') {
@@ -271,6 +293,7 @@ function ExpensesTab({ trip, nameOf }: { trip: TripDetail; nameOf: (id: string) 
 
 function BalancesTab({ trip, balances, nameOf }: { trip: TripDetail; balances: Map<string, number>; nameOf: (id: string) => string }) {
   const [paying, setPaying] = useState<Transfer | null>(null);
+  const [category, setCategory] = useState<CategoryId | null>(null);
   const transfers = useMemo(() => simplifyDebts(balances), [balances]);
   const categories = useMemo(() => spendByCategory(trip.expenses), [trip.expenses]);
   const me = trip.myMemberId;
@@ -352,13 +375,15 @@ function BalancesTab({ trip, balances, nameOf }: { trip: TripDetail; balances: M
           <h2 className="day-label">{formatMoney(total, trip.currency)} spent</h2>
           <ul className="rows group">
             {categories.map((c) => (
-              <li key={c.category} className="row is-static">
-                <CategoryBadge category={c.category} />
-                <span className="row-main">
-                  <span className="row-title">{CATEGORIES.find((x) => x.id === c.category)?.label ?? 'Other'}</span>
-                  <span className="row-sub">{Math.max(1, Math.round((c.amountMinor / total) * 100))}% of the total</span>
-                </span>
-                <span className="row-amount">{formatMoney(c.amountMinor, trip.currency)}</span>
+              <li key={c.category}>
+                <button type="button" className="row" onClick={() => setCategory(c.category as CategoryId)}>
+                  <CategoryBadge category={c.category} />
+                  <span className="row-main">
+                    <span className="row-title">{categoryLabel(c.category)}</span>
+                    <span className="row-sub">{Math.max(1, Math.round((c.amountMinor / total) * 100))}% of the total</span>
+                  </span>
+                  <span className="row-amount">{formatMoney(c.amountMinor, trip.currency)}</span>
+                </button>
               </li>
             ))}
           </ul>
@@ -366,7 +391,60 @@ function BalancesTab({ trip, balances, nameOf }: { trip: TripDetail; balances: M
       )}
 
       {paying && <PaymentSheet trip={trip} transfer={paying} nameOf={nameOf} onClose={() => setPaying(null)} />}
+      {category && <CategorySheet trip={trip} category={category} nameOf={nameOf} onClose={() => setCategory(null)} />}
     </>
+  );
+}
+
+const categoryLabel = (id: string) => CATEGORIES.find((x) => x.id === id)?.label ?? 'Other';
+
+/** Every expense in one category, day by day, each opening the expense itself. */
+function CategorySheet({
+  trip,
+  category,
+  nameOf,
+  onClose,
+}: {
+  trip: TripDetail;
+  category: CategoryId;
+  nameOf: (id: string) => string;
+  onClose: () => void;
+}) {
+  const expenses = trip.expenses.filter((e) => e.kind === 'expense' && e.category === category);
+  const days = byDay(expenses);
+  const total = totalSpent(expenses);
+  const who = (memberId: string) => (memberId === trip.myMemberId ? 'You' : nameOf(memberId));
+
+  return (
+    <Sheet title={categoryLabel(category)} onClose={onClose}>
+      <p className="sheet-lead">
+        {formatMoney(total, trip.currency)} across {expenses.length} {expenses.length === 1 ? 'expense' : 'expenses'}
+        {days.length > 1 && ` on ${days.length} days`}.
+      </p>
+      <div className="sheet-days">
+        {days.map((day) => (
+          <section key={day.date} className="day">
+            <DayHeading date={day.date} items={day.items} currency={trip.currency} />
+            <ul className="rows group">
+              {day.items.map((expense) => (
+                <li key={expense.id}>
+                  <Link to={`/trips/${trip.id}/expenses/${expense.id}`} className="row">
+                    <CategoryBadge category={expense.category} />
+                    <span className="row-main">
+                      <span className="row-title">{expense.description}</span>
+                      <span className="row-sub">{who(expense.paidBy)} paid</span>
+                    </span>
+                    <span className="row-side">
+                      <span className="row-amount">{formatMoney(expense.amountMinor, trip.currency)}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </Sheet>
   );
 }
 

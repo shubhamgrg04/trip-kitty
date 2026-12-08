@@ -235,6 +235,8 @@ try {
   await synced(asha.page);
   check('changes reach the server', (await asha.page.locator('.sync-dot').count()) === 0);
   await shot(asha.page, '09-trip-expenses');
+  const todayHeading = await asha.page.getByRole('heading', { name: /^Today/ }).innerText();
+  check('a day shows what was spent on it', todayHeading.includes('₹15,600.50'), todayHeading);
 
   // Asha: +2400 -900 -3840 +600 = -1740
   const header = await myBalance(asha.page);
@@ -259,6 +261,18 @@ try {
   check('balances: Kabir owes 3,020', balances.includes('owes ₹3,020'));
   check('settle-up suggests three payments to Meera', (balances.match(/Mark as paid/g) ?? []).length === 3);
   await shot(asha.page, '10-balances');
+
+  await asha.page.getByRole('button', { name: /^Transport/ }).click();
+  const transport = asha.page.getByRole('dialog', { name: 'Transport' });
+  await transport.waitFor();
+  const transportText = await transport.innerText();
+  check(
+    'tapping a category lists its expenses by day',
+    transportText.includes('Scooters, two days') && transportText.includes('Today') && !transportText.includes('Villa, first night'),
+    transportText,
+  );
+  await shot(asha.page, '10b-category');
+  await transport.getByRole('button', { name: 'Close' }).click();
 
   await asha.page.getByRole('listitem').filter({ hasText: 'You pay Meera' }).getByRole('button', { name: 'Mark as paid' }).click();
   await shot(asha.page, '11-record-payment');
