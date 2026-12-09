@@ -31,6 +31,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         // The offline copy of the app must never answer for the API.
         navigateFallbackDenylist: [/^\/api\//],
+        // Showing notifications and opening the trip they are about (public/push-sw.js).
+        importScripts: ['push-sw.js'],
       },
     }),
   ],

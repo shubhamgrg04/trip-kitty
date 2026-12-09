@@ -14,8 +14,10 @@ import {
   type Mutation,
   type SyncResponse,
 } from '../shared/sync';
+import { editWorthTelling, type ExpenseEvent, type ExpenseFacts } from '../shared/notify';
 import { TRIP_EMOJI, type User } from '../shared/types';
 import { requireUser } from './auth';
+import { notifyExpenseChanges } from './push';
 import { loadTrip } from './trips';
 import { type AppEnv, fail, randomId, readJson } from './util';
 
@@ -84,8 +86,30 @@ async function existing(db: D1Database, table: 'expenses' | 'trip_members', id: 
 
 const unreadable = () => new MutationError('A change could not be read.');
 
-/** Check one mutation and return the statements that apply it. Throws MutationError to turn it down. */
-async function statementsFor(db: D1Database, user: User, m: Mutation, now: number): Promise<D1PreparedStatement[]> {
+/** An expense or payment as it is saved now, for telling people what changed. */
+async function expenseFacts(db: D1Database, expenseId: string, tripId: string) {
+  const [row, shares] = await db.batch([
+    db.prepare('SELECT kind, description, amount_minor, paid_by, deleted_at FROM expenses WHERE id = ? AND trip_id = ?').bind(expenseId, tripId),
+    db.prepare('SELECT member_id, amount_minor FROM expense_shares WHERE expense_id = ? ORDER BY rowid').bind(expenseId),
+  ]);
+  const e = row.results[0] as { kind: ExpenseFacts['kind']; description: string; amount_minor: number; paid_by: string; deleted_at: number | null } | undefined;
+  if (!e) return null;
+  const facts: ExpenseFacts = {
+    id: expenseId,
+    kind: e.kind,
+    description: e.description,
+    amountMinor: e.amount_minor,
+    paidBy: e.paid_by,
+    shares: (shares.results as { member_id: string; amount_minor: number }[]).map((s) => ({ memberId: s.member_id, amountMinor: s.amount_minor })),
+  };
+  return { facts, deleted: e.deleted_at !== null };
+}
+
+/**
+ * Check one mutation and return the statements that apply it. Throws MutationError to turn it down.
+ * A change people should hear about goes to `tell`; it is sent only once the statements are saved.
+ */
+async function statementsFor(db: D1Database, user: User, m: Mutation, now: number, tell: (event: ExpenseEvent) => void): Promise<D1PreparedStatement[]> {
   const tripId = m.args.tripId;
 
   if (m.name === 'createTrip') {
@@ -195,6 +219,12 @@ async function statementsFor(db: D1Database, user: User, m: Mutation, now: numbe
                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
       if (m.name === 'settle') {
         const s = checkSettlement(m.args, ids);
+        tell({
+          tripId,
+          by: me,
+          change: 'added',
+          expense: { id: expenseId, kind: 'settlement', description: 'Payment', amountMinor: s.amountMinor, paidBy: s.from, shares: [{ memberId: s.to, amountMinor: s.amountMinor }] },
+        });
         return [
           ...restore(db, members, [s.from, s.to]),
           db.prepare(insert).bind(expenseId, tripId, 'settlement', 'Payment', s.amountMinor, s.from, 'exact', 'other', s.spentOn, me, madeAt(m, now), now),
@@ -202,6 +232,7 @@ async function statementsFor(db: D1Database, user: User, m: Mutation, now: numbe
         ];
       }
       const f = checkExpense(m.args.input, ids);
+      tell({ tripId, by: me, change: 'added', expense: { id: expenseId, kind: 'expense', ...f } });
       return [
         ...restore(db, members, [f.paidBy, ...f.shares.map((s) => s.memberId)]),
         db
@@ -213,14 +244,13 @@ async function statementsFor(db: D1Database, user: User, m: Mutation, now: numbe
 
     case 'updateExpense': {
       const expenseId = m.args.expenseId;
-      const row = await db
-        .prepare('SELECT description, kind, deleted_at FROM expenses WHERE id = ? AND trip_id = ?')
-        .bind(expenseId, tripId)
-        .first<{ description: string; kind: string; deleted_at: number | null }>();
-      if (!row || row.kind !== 'expense') throw new MutationError('That expense no longer exists, so the changes to it were not saved.');
-      if (row.deleted_at !== null) throw new MutationError(`Someone deleted “${row.description}”, so your changes to it were not kept.`);
+      const saved = await expenseFacts(db, expenseId, tripId);
+      if (!saved || saved.facts.kind !== 'expense') throw new MutationError('That expense no longer exists, so the changes to it were not saved.');
+      if (saved.deleted) throw new MutationError(`Someone deleted “${saved.facts.description}”, so your changes to it were not kept.`);
       const members = await allMembers(db, tripId);
       const f = checkExpense(m.args.input, new Set(members.map((x) => x.id)));
+      const after: ExpenseFacts = { id: expenseId, kind: 'expense', ...f };
+      if (editWorthTelling(saved.facts, after)) tell({ tripId, by: me, change: 'edited', expense: after, before: saved.facts });
       return [
         ...restore(db, members, [f.paidBy, ...f.shares.map((s) => s.memberId)]),
         db
@@ -234,9 +264,12 @@ async function statementsFor(db: D1Database, user: User, m: Mutation, now: numbe
       ];
     }
 
-    case 'deleteExpense':
+    case 'deleteExpense': {
+      const saved = await expenseFacts(db, m.args.expenseId, tripId);
+      if (saved && !saved.deleted) tell({ tripId, by: me, change: 'deleted', expense: saved.facts });
       // Kept in the database, hidden from the app. Deleting twice is fine.
       return [db.prepare('UPDATE expenses SET deleted_at = ? WHERE id = ? AND trip_id = ? AND deleted_at IS NULL').bind(now, m.args.expenseId, tripId)];
+    }
   }
 }
 
@@ -269,6 +302,7 @@ sync.post('/sync', requireUser, async (c) => {
 
   let last = client?.last_mutation_id ?? 0;
   const rejected: SyncResponse['rejected'] = [];
+  const events: ExpenseEvent[] = [];
   const done = (id: number) =>
     db.prepare('UPDATE sync_clients SET last_mutation_id = MAX(last_mutation_id, ?), updated_at = ? WHERE id = ?').bind(id, now, clientId);
 
@@ -279,9 +313,11 @@ sync.post('/sync', requireUser, async (c) => {
 
     try {
       const m = parseMutation(item);
-      const statements = await statementsFor(db, user, m, now);
+      const found: ExpenseEvent[] = [];
+      const statements = await statementsFor(db, user, m, now, (event) => found.push(event));
       // The change, the trip's new version and the record that it was applied land together or not at all.
       await db.batch([...statements, db.prepare('UPDATE trips SET version = version + 1 WHERE id = ?').bind(m.args.tripId), done(id)]);
+      events.push(...found);
     } catch (error) {
       // Anything else (the database is unreachable, say) stops here, and the phone sends the rest again later.
       if (!(error instanceof MutationError)) throw error;
@@ -302,6 +338,11 @@ sync.post('/sync', requireUser, async (c) => {
   const byTrip = new Map(mine.results.map((r) => [r.id, r]));
   const changed = [...byTrip.values()].filter((r) => versions[r.id] !== r.version);
   const trips = await Promise.all(changed.map((r) => loadTrip(db, r.id, r.member_id)));
+
+  // Told after the reply goes back, so the phone that made the changes never waits on it.
+  if (events.length) {
+    c.executionCtx.waitUntil(notifyExpenseChanges(c, events).catch((error) => console.error('Notifications failed.', error)));
+  }
 
   return c.json({ lastMutationId: last, rejected, trips, tripIds: [...byTrip.keys()], user } satisfies SyncResponse);
 });

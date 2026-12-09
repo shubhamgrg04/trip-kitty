@@ -4,7 +4,7 @@ import '@fontsource-variable/figtree';
 import './styles.css';
 import type { User } from '../shared/types';
 import { api } from './api';
-import { onRejectedChanges, setSessionHandlers, startLocal, stopLocal } from './data';
+import { onRejectedChanges, setSessionHandlers, startLocal, stopLocal, syncSoon } from './data';
 import { Account } from './pages/Account';
 import { AddEmail } from './pages/AddEmail';
 import { ExpenseForm } from './pages/ExpenseForm';
@@ -12,6 +12,7 @@ import { Join, LinkDevice } from './pages/Join';
 import { Trip } from './pages/Trip';
 import { Home, NewTrip } from './pages/Trips';
 import { Welcome } from './pages/Welcome';
+import { listenToServiceWorker, refreshPush } from './push';
 import { match, navigate, usePath } from './router';
 import { SessionProvider, ToastProvider, cacheUser, readCachedUser, useToast } from './store';
 import { Kitty } from './components/Kitty';
@@ -64,6 +65,15 @@ function RejectedChanges() {
   return null;
 }
 
+/** Notifications: a tap opens the trip in the app already open, and the server is kept up to date with this device. */
+function Notifications({ userId }: { userId: string | null }) {
+  useEffect(() => listenToServiceWorker({ open: (path) => navigate(path), sync: () => syncSoon(0) }), []);
+  useEffect(() => {
+    if (userId) refreshPush().catch(() => {});
+  }, [userId]);
+  return null;
+}
+
 function App() {
   // With an account remembered on this device, open at once, online or not.
   // undefined: nothing remembered, so wait for the server.
@@ -104,6 +114,7 @@ function App() {
     <SessionProvider value={session}>
       <ToastProvider>
         <RejectedChanges />
+        <Notifications userId={user?.id ?? null} />
         <Screen user={user} />
       </ToastProvider>
     </SessionProvider>

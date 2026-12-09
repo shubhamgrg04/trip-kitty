@@ -108,6 +108,12 @@ export const api = {
   /** Send queued changes and get back the trips that changed. See shared/sync.ts. */
   sync: (input: SyncRequest) => request<SyncResponse>('POST', '/sync', input),
 
+  /** Notifications on this device. See src/push.ts. */
+  pushKey: () => request<{ publicKey: string }>('GET', '/push/key').then((r) => r.publicKey),
+  savePushSubscription: (subscription: PushSubscriptionJSON, replaces?: string) =>
+    request<{ publicKey: string }>('PUT', '/push/subscription', { ...subscription, replaces }).then((r) => r.publicKey),
+  removePushSubscription: (endpoint: string) => request('DELETE', '/push/subscription', { endpoint }),
+
   invite: (token: string) => request<InvitePreview>('GET', `/invites/${token}`),
   join: (token: string, memberId?: string) => request<{ tripId: string }>('POST', `/invites/${token}/join`, memberId ? { memberId } : {}),
 };
