@@ -430,6 +430,9 @@ try {
   // --- Sign out and back in with the passkey ----------------------------------
   await asha.page.goto(`${BASE}/account`);
   await asha.page.getByRole('heading', { name: 'Sign in on another device' }).waitFor();
+  // npm run dev has no service worker, so notifications explain how to try them rather than offer a button.
+  await asha.page.getByRole('heading', { name: 'Notifications' }).waitFor();
+  check('account: notifications say how to try them under npm run dev', (await text(asha.page)).includes('npm run build and npx vite preview'));
   await shot(asha.page, '19-account');
   await asha.page.getByRole('button', { name: 'Create one-time link' }).click();
   const link = await asha.page.locator('.link-box').innerText();

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { EmailChange } from '../components/EmailCode';
 import { Avatar, Button, ErrorNote, Sheet, TopBar, meAsFirst, shareOrCopy, useAction } from '../components/ui';
 import { eraseLocal, getSnapshot, syncNow } from '../data';
+import { pushState, turnOffPush, turnOnPush, type PushState } from '../push';
 import { navigate } from '../router';
 import { useLocal, useSession, useToast } from '../store';
 
@@ -54,6 +55,8 @@ export function Account() {
         setConfirmSignOut(true);
         return;
       }
+      // Notifications here were for this account; stop them before the session goes.
+      await turnOffPush().catch(() => {});
       await api.signOut();
       await eraseLocal(user!.id);
       setUser(null);
@@ -110,6 +113,8 @@ export function Account() {
           </>
         )}
       </section>
+
+      <Notifications />
 
       <section className="section stack">
         <h2 className="block-title">Passkey on this device</h2>
@@ -175,3 +180,61 @@ export function Account() {
     </main>
   );
 }
+
+/** Turn notifications on or off for this device. */
+function Notifications() {
+  const [state, setState] = useState<PushState | null>(null);
+  const changing = useAction();
+  const toast = useToast();
+
+  useEffect(() => {
+    let live = true;
+    void pushState().then((next) => live && setState(next));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function turnOn() {
+    const next = await changing.run(turnOnPush);
+    if (!next) return;
+    setState(next);
+    if (next === 'on') toast('Notifications on for this device');
+  }
+
+  async function turnOff() {
+    const next = await changing.run(turnOffPush);
+    if (next) setState(next);
+  }
+
+  if (state === null) return null;
+  return (
+    <section className="section stack">
+      <h2 className="block-title">Notifications</h2>
+      {state === 'on' || state === 'off' ? (
+        <>
+          <p className="hint">
+            {state === 'on' ? 'This device lets you know' : 'Get a notification on this device'} when someone adds, changes or deletes an expense
+            you’re part of, or records a payment to or from you.
+          </p>
+          <ErrorNote>{changing.error}</ErrorNote>
+          <Button variant="secondary" busy={changing.busy} onClick={state === 'on' ? turnOff : turnOn}>
+            {state === 'on' ? 'Turn off notifications' : 'Turn on notifications'}
+          </Button>
+        </>
+      ) : (
+        <p className="hint">{PUSH_UNAVAILABLE[state]}</p>
+      )}
+    </section>
+  );
+}
+
+const PUSH_UNAVAILABLE: Record<Exclude<PushState, 'on' | 'off'>, string> = {
+  'install-first':
+    'On iPhone and iPad, notifications work once Trip Kitty is on your home screen. In Safari, tap Share, then “Add to Home Screen”, open it from there and turn them on here.',
+  blocked: 'Notifications are blocked for Trip Kitty. Allow them in your phone’s or browser’s settings for this site, then come back here.',
+  'no-worker': import.meta.env.DEV
+    ? 'Notifications need the service worker, which npm run dev leaves out. Try them with npm run build and npx vite preview.'
+    : 'Notifications are not ready yet. Reload the app and try again.',
+  unsupported: 'This browser can’t show notifications.',
+};

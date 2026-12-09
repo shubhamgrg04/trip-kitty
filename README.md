@@ -5,6 +5,7 @@ Split trip expenses with the people you travel with. A web app you add to your p
 - Start a trip, add people by name, share one invite link.
 - Log an expense: what it was, who paid, who shared it. Split equally, by exact amounts, by shares or by percent.
 - See who owes whom and the fewest payments that settle everything.
+- Get a notification when someone adds, changes or deletes an expense you're part of, or records a payment to or from you.
 - Opens on your latest trip; every other trip, current or finished, is in the drawer.
 - Works with no connection. Everything is saved on the phone first and syncs to everyone else's when you're back online.
 
@@ -62,6 +63,14 @@ Passkeys are tied to the web address. If you plan to move the app to your own do
 
 Anyone with a trip's invite link can see the trip's name and who is on it, and can join it. Share it only with the group.
 
+## Notifications
+
+Each phone or computer turns them on for itself: open Account and tap "Turn on notifications". On iPhone and iPad they only work once the app is on the home screen (iOS 16.4 or newer), so open it from there first.
+
+You hear about a change when it involves you: you paid for the expense or have a share in it, or a payment was to or from you. You never hear about your own changes. An edit that only moves the date or the category stays quiet. A phone that was offline can send a dozen changes when it reconnects; each person then gets one notification per trip summing them up. Tapping a notification opens the trip.
+
+There is nothing to set up. The server makes the key it signs notifications with the first time it needs one and keeps it in the database. Signing out turns notifications off on that device.
+
 ## Using it offline
 
 Once you have signed in on a phone, the app opens and works there with no connection: your trips are kept on the phone, and adding, editing and deleting expenses, recording payments, starting trips and changing who is on them all work offline. Anything not yet sent shows a small orange dot, and so does the menu button. The drawer says whether everything is synced.
@@ -89,10 +98,10 @@ npm install
 npm run dev          # http://localhost:5173, with a local database
 ```
 
-On your computer no email is sent: the code shows on screen instead, and in the terminal. To send real email while developing, put `RESEND_API_KEY=re_…` and `EMAIL_FROM=…` in a `.dev.vars` file (it is ignored by git).
+On your computer no email is sent: the code shows on screen instead, and in the terminal. Notifications need the service worker, which `npm run dev` leaves out; to try them, run `npm run build`, then `npx vite preview` and open http://localhost:4173. To send real email while developing, put `RESEND_API_KEY=re_…` and `EMAIL_FROM=…` in a `.dev.vars` file (it is ignored by git).
 
 ```sh
-npm test             # unit tests for the split and balance maths, and email address checks
+npm test             # unit tests for the split and balance maths, email address checks, and notifications
 npm run test:e2e     # drives the real app in Chrome with a virtual passkey, offline phones included (start npm run dev first)
 npm run build        # typecheck and production build
 npm run deploy       # log in to Cloudflare, set up the database and deploy
@@ -103,8 +112,8 @@ npm run deploy       # log in to Cloudflare, set up the database and deploy
 | Folder | What is in it |
 |---|---|
 | `src/` | The React app (screens in `src/pages`). `data.ts` keeps the trips on the phone and runs the sync |
-| `worker/` | The API, a Hono app on Cloudflare Workers: `auth.ts` for passkeys, email sign-in and sessions, `email.ts` for making, sending and checking email codes, `sync.ts` for applying changes from phones, `trips.ts` for reading trips and invite links |
-| `shared/` | Code used by both sides: the changes phones send and how they are checked (`sync.ts`) and applied (`apply.ts`), how an expense is split, how balances and settle-up payments are worked out, money formatting, email address checks |
+| `worker/` | The API, a Hono app on Cloudflare Workers: `auth.ts` for passkeys, email sign-in and sessions, `email.ts` for making, sending and checking email codes, `sync.ts` for applying changes from phones, `trips.ts` for reading trips and invite links, `push.ts` for who gets notified and `webpush.ts` for encrypting and sending them |
+| `shared/` | Code used by both sides: the changes phones send and how they are checked (`sync.ts`) and applied (`apply.ts`), how an expense is split, how balances and settle-up payments are worked out, what notifications say (`notify.ts`), money formatting, email address checks |
 | `migrations/` | Database tables |
 | `e2e/` | The browser test |
 
