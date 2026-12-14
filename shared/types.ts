@@ -96,6 +96,12 @@ export interface TripDetail {
   emoji: string;
   currency: string;
   archived: boolean;
+  /**
+   * When the trip starts and ends, as YYYY-MM-DD, if someone set them. Both optional.
+   * Missing on trips saved by app versions from before trip dates, so read them as "if set".
+   */
+  startDate: string | null;
+  endDate: string | null;
   createdAt: number;
   /** Made by the server, so null for a trip started offline until it first syncs. */
   inviteToken: string | null;

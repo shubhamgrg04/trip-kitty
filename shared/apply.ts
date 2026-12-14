@@ -12,7 +12,7 @@
 // - An expense for a person someone else took off the trip puts them back on it.
 // - A person added under a name someone else added at the same time gets "2" after it.
 
-import { MutationError, checkCurrency, checkExpense, checkSettlement, cleanName, isId, isTripEmoji, uniqueName, type Mutation } from './sync';
+import { MutationError, checkCurrency, checkExpense, checkSettlement, checkTripDate, checkTripDates, cleanName, isId, isTripEmoji, uniqueName, type Mutation } from './sync';
 import { TRIP_EMOJI, type Expense, type Member, type TripDetail } from './types';
 
 export type Trips = Map<string, TripDetail>;
@@ -66,6 +66,8 @@ export function applyMutation(trips: Trips, m: Mutation, me: Pick<{ name: string
         emoji: isTripEmoji(a.emoji) ? a.emoji : TRIP_EMOJI[0],
         currency: checkCurrency(a.currency),
         archived: false,
+        startDate: null,
+        endDate: null,
         createdAt: m.at,
         inviteToken: null,
         myMemberId: a.myMemberId,
@@ -81,7 +83,13 @@ export function applyMutation(trips: Trips, m: Mutation, me: Pick<{ name: string
 
     case 'updateTrip': {
       const trip = tripIn(trips, m.args.tripId);
-      if (m.args.name !== undefined) trip.name = cleanName(m.args.name, 'a trip name', 60);
+      const name = m.args.name !== undefined ? cleanName(m.args.name, 'a trip name', 60) : trip.name;
+      const dates = checkTripDates(
+        m.args.startDate !== undefined ? checkTripDate(m.args.startDate) : (trip.startDate ?? null),
+        m.args.endDate !== undefined ? checkTripDate(m.args.endDate) : (trip.endDate ?? null),
+      );
+      trip.name = name;
+      Object.assign(trip, dates);
       if (isTripEmoji(m.args.emoji)) trip.emoji = m.args.emoji;
       if (typeof m.args.archived === 'boolean') trip.archived = m.args.archived;
       return;

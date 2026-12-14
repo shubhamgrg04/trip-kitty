@@ -3,7 +3,7 @@ import { computeBalances, totalSpent } from '../../shared/balance';
 import { formatMoney } from '../../shared/money';
 import type { TripDetail } from '../../shared/types';
 import type { SyncStatus } from '../data';
-import { myBalanceLine } from '../format';
+import { myBalanceLine, tripLength } from '../format';
 import { Link, navigate } from '../router';
 import { useLocal, useSession } from '../store';
 import { CloseIcon, MenuIcon } from './Icons';
@@ -46,6 +46,8 @@ function DrawerTrip({ trip, current, onGo }: { trip: TripDetail; current: boolea
     trip.expenses,
   ).get(trip.myMemberId);
   const line = myBalanceLine(balance ?? 0, trip.currency);
+  // What the trip came to, how long it is or was, and how many went.
+  const facts = [`${formatMoney(totalSpent(trip.expenses), trip.currency)} spent`, tripLength(trip), plural(people.length, 'person', 'people')].filter(Boolean);
   return (
     <li>
       <Link to={`/trips/${trip.id}`} replace className="drawer-trip" aria-current={current ? 'page' : undefined} onClick={onGo}>
@@ -54,9 +56,12 @@ function DrawerTrip({ trip, current, onGo }: { trip: TripDetail; current: boolea
         </span>
         <span className="drawer-trip-body">
           <span className="drawer-trip-name">{trip.name}</span>
-          <span className="drawer-trip-meta">
-            {trip.archived ? `${formatMoney(totalSpent(trip.expenses), trip.currency)} spent` : <span className={`tone-${line.tone}`}>{line.text}</span>}
-          </span>
+          {!trip.archived && (
+            <span className="drawer-trip-meta">
+              <span className={`tone-${line.tone}`}>{line.text}</span>
+            </span>
+          )}
+          <span className="drawer-trip-facts">{facts.join(' · ')}</span>
         </span>
       </Link>
     </li>

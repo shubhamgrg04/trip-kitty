@@ -774,6 +774,23 @@ a {
   font-size: 14px;
   font-weight: 600;
 }
+.drawer-trip-facts {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.date-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.date-pair .field {
+  min-width: 0;
+}
 .drawer-foot {
   display: grid;
   gap: 12px;

@@ -244,7 +244,7 @@ export const changes = {
     await commit({ name: 'createTrip', args: { tripId, myMemberId: newId(), name: input.name, emoji: input.emoji, currency: input.currency, people } });
     return tripId;
   },
-  updateTrip: (tripId: string, patch: { name?: string; emoji?: string; archived?: boolean }) => commit({ name: 'updateTrip', args: { tripId, ...patch } }),
+  updateTrip: (tripId: string, patch: { name?: string; emoji?: string; archived?: boolean; startDate?: string | null; endDate?: string | null }) => commit({ name: 'updateTrip', args: { tripId, ...patch } }),
 
   async addMember(tripId: string, name: string) {
     assertNameFree(tripNow(tripId), name);

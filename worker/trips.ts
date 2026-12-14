@@ -34,7 +34,7 @@ async function activeMembers(db: D1Database, tripId: string): Promise<MemberRow[
 /** The whole trip as the app sees it, including people taken off it (marked removed). */
 export async function loadTrip(db: D1Database, tripId: string, myMemberId: string): Promise<TripDetail> {
   const [trip, members, expenses, shares] = await db.batch([
-    db.prepare('SELECT id, name, emoji, currency, invite_token, archived_at, created_at, version FROM trips WHERE id = ?').bind(tripId),
+    db.prepare('SELECT id, name, emoji, currency, invite_token, archived_at, start_date, end_date, created_at, version FROM trips WHERE id = ?').bind(tripId),
     // Each person's UPI ID comes from the account that joined as them, and is shared only while they are on the trip.
     db
       .prepare(
@@ -64,6 +64,8 @@ export async function loadTrip(db: D1Database, tripId: string, myMemberId: strin
     currency: string;
     invite_token: string;
     archived_at: number | null;
+    start_date: string | null;
+    end_date: string | null;
     created_at: number;
     version: number;
   };
@@ -80,6 +82,8 @@ export async function loadTrip(db: D1Database, tripId: string, myMemberId: strin
     emoji: t.emoji,
     currency: t.currency,
     archived: t.archived_at !== null,
+    startDate: t.start_date,
+    endDate: t.end_date,
     createdAt: t.created_at,
     inviteToken: t.invite_token,
     myMemberId,

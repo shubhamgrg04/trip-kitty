@@ -510,8 +510,21 @@ try {
   await asha.page.getByRole('heading', { name: 'Goa, December' }).waitFor();
   check('switching trips from the drawer changes which one opens first', true);
 
-  // --- Finish the trip ----------------------------------------------------------
+  // --- Trip dates: how long it was, in the drawer --------------------------------
   await tab(asha.page, 'People');
+  await asha.page.getByRole('button', { name: 'Trip settings' }).click();
+  await asha.page.getByLabel('Starts (optional)').fill('2026-12-01');
+  await asha.page.getByLabel('Ends (optional)').fill('2026-12-05');
+  await shot(asha.page, '22b-trip-dates');
+  await asha.page.getByRole('button', { name: 'Save trip' }).click();
+  await asha.page.getByText('Trip saved').waitFor();
+  await asha.page.getByRole('button', { name: 'Your trips', exact: true }).click();
+  const goaRow = await drawer.getByRole('link', { name: /Goa, December/ }).innerText();
+  check('the drawer shows what was spent, how many days and how many people', /spent · 5 days · \d+ people/.test(goaRow), goaRow);
+  await shot(asha.page, '22c-drawer-trip-facts');
+  await asha.page.keyboard.press('Escape');
+
+  // --- Finish the trip ----------------------------------------------------------
   await asha.page.getByRole('button', { name: 'Trip settings' }).click();
   await asha.page.getByRole('button', { name: 'Mark trip as finished' }).click();
   await asha.page.getByText('Trip marked as finished').waitFor();

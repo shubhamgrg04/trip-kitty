@@ -649,10 +649,13 @@ function MemberSheet({ trip, member, onClose }: { trip: TripDetail; member: Memb
 function SettingsSheet({ trip, onClose }: { trip: TripDetail; onClose: () => void }) {
   const [name, setName] = useState(trip.name);
   const [emoji, setEmoji] = useState(trip.emoji);
+  const [startDate, setStartDate] = useState(trip.startDate ?? '');
+  const [endDate, setEndDate] = useState(trip.endDate ?? '');
+  const datesBackwards = startDate !== '' && endDate !== '' && endDate < startDate;
   const { busy, error, run } = useAction();
   const toast = useToast();
 
-  async function apply(input: { name?: string; emoji?: string; archived?: boolean }, done: string) {
+  async function apply(input: { name?: string; emoji?: string; archived?: boolean; startDate?: string | null; endDate?: string | null }, done: string) {
     if ((await run(() => changes.updateTrip(trip.id, input).then(() => true))) !== true) return;
     toast(done);
     onClose();
@@ -664,7 +667,7 @@ function SettingsSheet({ trip, onClose }: { trip: TripDetail; onClose: () => voi
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
-          void apply({ name, emoji }, 'Trip saved');
+          void apply({ name, emoji, startDate: startDate || null, endDate: endDate || null }, 'Trip saved');
         }}
       >
         <label className="field">
@@ -684,8 +687,18 @@ function SettingsSheet({ trip, onClose }: { trip: TripDetail; onClose: () => voi
             </button>
           ))}
         </div>
-        <ErrorNote>{error}</ErrorNote>
-        <Button type="submit" busy={busy} disabled={name.trim() === ''}>
+        <div className="date-pair">
+          <label className="field">
+            <span>Starts (optional)</span>
+            <input type="date" value={startDate} max={endDate || '2099-12-31'} onChange={(e) => setStartDate(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Ends (optional)</span>
+            <input type="date" value={endDate} min={startDate || undefined} max="2099-12-31" onChange={(e) => setEndDate(e.target.value)} />
+          </label>
+        </div>
+        <ErrorNote>{datesBackwards ? 'The trip cannot end before it starts.' : error}</ErrorNote>
+        <Button type="submit" busy={busy} disabled={name.trim() === '' || datesBackwards}>
           Save trip
         </Button>
       </form>

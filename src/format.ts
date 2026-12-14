@@ -24,6 +24,33 @@ export function dateLabel(isoDate: string): string {
   });
 }
 
+/** Whole days from one YYYY-MM-DD to another, counted in UTC so clock changes do not matter. */
+function daysBetween(from: string, to: string): number {
+  const utc = (iso: string) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((utc(to) - utc(from)) / 86_400_000);
+}
+
+/**
+ * How long the trip is, from its dates: "5 days" when both are set, counting the first
+ * and last day. With only a start, a trip still on the go reads "Day 3" from today.
+ * Null when the dates do not say (none set, or it has not started yet).
+ */
+export function tripLength(trip: { startDate?: string | null; endDate?: string | null; archived: boolean }): string | null {
+  const { startDate, endDate } = trip;
+  if (startDate && endDate) {
+    const days = daysBetween(startDate, endDate) + 1;
+    return days >= 1 ? `${days} ${days === 1 ? 'day' : 'days'}` : null;
+  }
+  if (startDate && !trip.archived) {
+    const day = daysBetween(startDate, today()) + 1;
+    return day >= 1 ? `Day ${day}` : null;
+  }
+  return null;
+}
+
 export type Tone = 'plus' | 'minus' | 'even';
 
 /** How a balance reads to the person it belongs to. */

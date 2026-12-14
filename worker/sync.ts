@@ -6,6 +6,8 @@ import {
   checkCurrency,
   checkExpense,
   checkSettlement,
+  checkTripDate,
+  checkTripDates,
   cleanName,
   isId,
   isTripEmoji,
@@ -122,6 +124,18 @@ async function statementsFor(db: D1Database, user: User, m: Mutation, now: numbe
   switch (m.name) {
     case 'updateTrip': {
       const statements: D1PreparedStatement[] = [];
+      if (m.args.startDate !== undefined || m.args.endDate !== undefined) {
+        // A date left out keeps what the trip has, so the pair is checked against that.
+        const current = await db
+          .prepare('SELECT start_date, end_date FROM trips WHERE id = ?')
+          .bind(tripId)
+          .first<{ start_date: string | null; end_date: string | null }>();
+        const dates = checkTripDates(
+          m.args.startDate !== undefined ? checkTripDate(m.args.startDate) : (current?.start_date ?? null),
+          m.args.endDate !== undefined ? checkTripDate(m.args.endDate) : (current?.end_date ?? null),
+        );
+        statements.push(db.prepare('UPDATE trips SET start_date = ?, end_date = ? WHERE id = ?').bind(dates.startDate, dates.endDate, tripId));
+      }
       if (m.args.name !== undefined) {
         statements.push(db.prepare('UPDATE trips SET name = ? WHERE id = ?').bind(cleanName(m.args.name, 'a trip name', 60), tripId));
       }

@@ -78,6 +78,17 @@ export function checkDate(value: unknown): string {
   throw new MutationError('Pick a valid date.');
 }
 
+/** A trip's start or end date: a date, or null to clear it. */
+export function checkTripDate(value: unknown): string | null {
+  return value === null || value === '' ? null : checkDate(value);
+}
+
+/** The trip's dates after a change: the end may not come before the start. */
+export function checkTripDates(startDate: string | null, endDate: string | null): { startDate: string | null; endDate: string | null } {
+  if (startDate && endDate && endDate < startDate) throw new MutationError('The trip cannot end before it starts.');
+  return { startDate, endDate };
+}
+
 const SPLIT_TYPES: readonly string[] = ['equal', 'exact', 'shares', 'percent'];
 const CATEGORY_IDS: readonly string[] = CATEGORIES.map((c) => c.id);
 
@@ -142,7 +153,7 @@ export interface CreateTripArgs {
 
 export type MutationBody =
   | { name: 'createTrip'; args: CreateTripArgs }
-  | { name: 'updateTrip'; args: { tripId: string; name?: string; emoji?: string; archived?: boolean } }
+  | { name: 'updateTrip'; args: { tripId: string; name?: string; emoji?: string; archived?: boolean; startDate?: string | null; endDate?: string | null } }
   | { name: 'addMember'; args: { tripId: string; memberId: string; name: string } }
   | { name: 'renameMember'; args: { tripId: string; memberId: string; name: string } }
   | { name: 'removeMember'; args: { tripId: string; memberId: string } }

@@ -30,6 +30,8 @@ function serverTrip(overrides: Partial<TripDetail> = {}): TripDetail {
     emoji: '🏖️',
     currency: 'INR',
     archived: false,
+    startDate: null,
+    endDate: null,
     createdAt: 1,
     inviteToken: 'invite',
     myMemberId: ASHA,
@@ -189,6 +191,31 @@ describe('expenses and payments', () => {
   it('adds the same expense once even if its mutation is replayed', () => {
     const add = m({ name: 'addExpense', args: { tripId: T, expenseId: 'exp_dinner_aaaaaaaaa', input: dinner } });
     expect(view([serverTrip()], [add, add]).expenses).toHaveLength(1);
+  });
+});
+
+describe('trip dates', () => {
+  it('sets, changes and clears the start and end', () => {
+    const trips: Trips = new Map([[T, serverTrip()]]);
+    applyMutation(trips, m({ name: 'updateTrip', args: { tripId: T, startDate: '2026-12-01', endDate: '2026-12-05' } }), me);
+    expect(trips.get(T)).toMatchObject({ startDate: '2026-12-01', endDate: '2026-12-05' });
+    applyMutation(trips, m({ name: 'updateTrip', args: { tripId: T, endDate: null } }), me);
+    expect(trips.get(T)).toMatchObject({ startDate: '2026-12-01', endDate: null });
+  });
+
+  it('turns down an end before the start, without saving the rest of the change', () => {
+    const trips: Trips = new Map([[T, serverTrip({ startDate: '2026-12-05' })]]);
+    expect(() => applyMutation(trips, m({ name: 'updateTrip', args: { tripId: T, name: 'Kerala', endDate: '2026-12-01' } }), me)).toThrow(
+      'The trip cannot end before it starts.',
+    );
+    expect(trips.get(T)).toMatchObject({ name: 'Goa', endDate: null });
+  });
+
+  it('works on trips saved before dates existed', () => {
+    const old = serverTrip();
+    delete (old as Partial<TripDetail>).startDate;
+    delete (old as Partial<TripDetail>).endDate;
+    expect(view([old], [m({ name: 'updateTrip', args: { tripId: T, endDate: '2026-12-09' } })])).toMatchObject({ startDate: null, endDate: '2026-12-09' });
   });
 });
 
